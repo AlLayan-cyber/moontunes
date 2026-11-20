@@ -8,6 +8,7 @@
 #include "TestSignals.h"
 #include "TestHelpers.h"
 #include "DSP/HeldTone.h"
+#include "Model/ReferenceRegistry.h"
 
 using namespace moontune;
 using namespace moontune::testsignals;
@@ -452,6 +453,38 @@ public:
                 for (size_t i = (size_t) (0.06 * sr); i < tail.size(); ++i) tailPeak = std::max (tailPeak, std::abs (tail[i]));
                 expectEquals (tailPeak, 0.0f);   // released within ~40 ms
                 expect (! p.isAuditioning());
+            }
+
+            // Reference: two instances; the second sees the first one's notes (song time, edited
+            // pitch) under its track name, never its own; closing the first removes them.
+            {
+                auto a = std::make_unique<MoonTuneAudioProcessor>();
+                MoonTuneAudioProcessor b;
+                juce::AudioProcessor::TrackProperties tp;
+                tp.name = juce::String ("Lead");
+                a->updateTrackProperties (tp);
+                Note n;
+                n.id = 1; n.startSeconds = 1.0; n.endSeconds = 1.5; n.detectedPitch = 60.0f; n.pitchShiftCents = 200.0f;
+                a->getNoteModel().replaceAll ({ n });
+                a->publishReference();
+                b.publishReference();
+                bool found = false, self = false;
+                for (const auto& e : ReferenceRegistry::get().list())
+                {
+                    if (e.id == b.getReferenceId() && ! e.notes->empty()) self = true;
+                    if (e.id == a->getReferenceId())
+                    {
+                        found = e.name == "Lead" && e.notes->size() == 1
+                             && std::abs ((*e.notes)[0].pitch - 62.0f) < 1.0e-3f && std::abs ((*e.notes)[0].start - 1.0) < 1.0e-9;
+                    }
+                }
+                expect (found, "reference notes of track 'Lead'");
+                expect (! self, "an instance without notes publishes none");
+                const int aId = a->getReferenceId();
+                a.reset();
+                bool gone = true;
+                for (const auto& e : ReferenceRegistry::get().list()) if (e.id == aId) gone = false;
+                expect (gone, "closed instance leaves the list");
             }
 
             // HeldTone: continues a harmonic voice in phase and at the same level, and keeps the

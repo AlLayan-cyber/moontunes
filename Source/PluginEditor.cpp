@@ -15,6 +15,7 @@ namespace uiIds
     static const juce::Identifier viewPps     { "viewPixelsPerSecond" };
     static const juce::Identifier viewTop     { "viewTopPitch" };
     static const juce::Identifier viewPpst    { "viewPixelsPerSemitone" };
+    static const juce::Identifier reference   { "referenceTrack" };   // name of the reference track
 }
 
 namespace
@@ -160,6 +161,18 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
         trueVoiceButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (1.0f); };
         hybridButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (2.0f); };
     }
+
+    // Reference: the notes of MoonTune on another track, shown behind this track's notes.
+    refBox.setTextWhenNothingSelected ("REF: none");
+    refBox.setTooltip ("Reference: show the notes of MoonTune on another track behind these notes "
+                       "(read-only, blue outlines), to edit this track under them.");
+    refBox.onChange = [this]
+    {
+        const auto name = refBox.getSelectedId() > 1 ? refBox.getText().fromFirstOccurrenceOf ("REF: ", false, false) : juce::String();
+        processor.setUiProperty (uiIds::reference, name);
+        refShownChanges = 0;   // re-read the reference now
+    };
+    addAndMakeVisible (refBox);
 
     gridBox.addItemList ({ "Off", "1/4", "1/8", "1/16", "1/32", "1/64" }, 1);
     gridBox.setTooltip ("Musical grid from the DAW tempo. Moving notes and note edges snap to it "
@@ -472,8 +485,43 @@ void MoonTuneAudioProcessorEditor::updateFollow()
         grid.showTime (ph, 0.3);
 }
 
+void MoonTuneAudioProcessorEditor::updateReference()
+{
+    auto& reg = ReferenceRegistry::get();
+    const auto changes = reg.changeCount();
+    if (changes == refShownChanges)
+        return;
+    refShownChanges = changes;
+    const auto wanted = processor.getUiProperty (uiIds::reference, juce::String()).toString();
+    const auto entries = reg.list();
+
+    // Menu: "none" + every other MoonTune instance, by track name.
+    juce::StringArray names;
+    std::shared_ptr<const std::vector<RefNote>> chosen;
+    for (const auto& e : entries)
+        if (e.id != processor.getReferenceId())
+        {
+            names.add (e.name);
+            if (wanted.isNotEmpty() && e.name == wanted) chosen = e.notes;
+        }
+    if (names != refNames)
+    {
+        refNames = names;
+        refBox.clear (juce::dontSendNotification);
+        refBox.addItem ("REF: none", 1);
+        for (int i = 0; i < names.size(); ++i)
+            refBox.addItem ("REF: " + names[i], i + 2);
+    }
+    const int index = wanted.isEmpty() ? -1 : names.indexOf (wanted);
+    refBox.setSelectedId (index >= 0 ? index + 2 : (wanted.isEmpty() ? 1 : 0), juce::dontSendNotification);
+    if (index < 0 && wanted.isNotEmpty())
+        refBox.setText ("REF: " + wanted + " (not open)", juce::dontSendNotification);
+    grid.setReferenceNotes (chosen);
+}
+
 void MoonTuneAudioProcessorEditor::timerCallback()
 {
+    updateReference();
     auto& model = processor.getNoteModel();
     auto& analysis = processor.getAnalysis();
     const auto& capture = processor.getCapture();
@@ -839,6 +887,8 @@ void MoonTuneAudioProcessorEditor::resized()
     breathButton.setBounds (nav.removeFromLeft (66));
     nav.removeFromLeft (4);
     waveButton.setBounds (nav.removeFromLeft (66));
+    nav.removeFromLeft (6);
+    refBox.setBounds (nav.removeFromLeft (130));
     nav.removeFromLeft (8);
     overview.setBounds (nav);
 

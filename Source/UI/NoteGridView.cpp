@@ -477,6 +477,7 @@ void NoteGridView::paint (juce::Graphics& g)
     paintGrid (g, grid);
     paintWaveform (g, grid);
     paintNoise (g, grid);
+    paintReference (g, grid);
     paintNotes (g, grid);
 
     if (playheadVisible)
@@ -755,6 +756,36 @@ void NoteGridView::paintNoteShape (juce::Graphics& g, const Note& n, juce::Colou
         }
         g.setColour (Colours::accent);
         g.strokePath (drawn, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+}
+
+void NoteGridView::setReferenceNotes (std::shared_ptr<const std::vector<RefNote>> notesIn)
+{
+    if (notesIn == referenceNotes) return;
+    referenceNotes = std::move (notesIn);
+    repaint();
+}
+
+void NoteGridView::paintReference (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    if (referenceNotes == nullptr || referenceNotes->empty())
+        return;
+    juce::Graphics::ScopedSaveState save (g);
+    g.reduceClipRegion (area);
+    const auto clip = g.getClipBounds();
+    const double visibleStart = xToSeconds ((float) clip.getX()), visibleEnd = xToSeconds ((float) clip.getRight());
+    const juce::Colour colour (0xff7fb0ff);   // cool blue: never mistaken for this track's notes
+    const float h = std::max (4.0f, view.pixelsPerSemitone);
+    for (const auto& r : *referenceNotes)
+    {
+        if (r.end < visibleStart || r.start > visibleEnd) continue;
+        const float x0 = secondsToX (r.start), x1 = secondsToX (r.end);
+        const float yc = pitchToY (r.pitch);
+        const juce::Rectangle<float> box (x0, yc - 0.5f * h, std::max (2.0f, x1 - x0), h);
+        g.setColour (colour.withAlpha (0.13f));
+        g.fillRoundedRectangle (box, std::min (6.0f, 0.4f * h));
+        g.setColour (colour.withAlpha (0.65f));
+        g.drawRoundedRectangle (box.reduced (0.5f), std::min (6.0f, 0.4f * h), 1.2f);
     }
 }
 

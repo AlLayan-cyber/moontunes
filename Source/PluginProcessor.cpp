@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "ARA/AraLog.h"
+#include "Model/ReferenceRegistry.h"
 #include "PluginEditor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "DSP/Resampler.h"
@@ -41,8 +42,9 @@ MoonTuneAudioProcessor::MoonTuneAudioProcessor()
     };
     analysis.onTakeLoaded = [this] (std::shared_ptr<TakeAudio> take) { capture.setTake (std::move (take)); };
 
+    referenceId = ReferenceRegistry::get().add();
+    startTimerHz (5);   // publishes the notes for other instances (reference); watches ARA regions
    #if JucePlugin_Enable_ARA
-    startTimerHz (5);   // watches the host's ARA playback regions
     AraLog::write ("plug-in instance created (" + juce::String (juce::AudioProcessor::getWrapperTypeDescription (wrapperType))
                    + ", host: " + juce::PluginHostType().getHostDescription() + ")");
    #endif
@@ -51,6 +53,7 @@ MoonTuneAudioProcessor::MoonTuneAudioProcessor()
 MoonTuneAudioProcessor::~MoonTuneAudioProcessor()
 {
     stopTimer();
+    ReferenceRegistry::get().remove (referenceId);
     araPool.reset();   // waits for a running import
     // Stop worker threads first: their callbacks reference each other.
     renderer.stop();
@@ -446,6 +449,37 @@ private:
 void MoonTuneAudioProcessor::timerCallback()
 {
     pollAra();
+    publishReference();
+}
+
+void MoonTuneAudioProcessor::updateTrackProperties (const TrackProperties& properties)
+{
+    const juce::ScopedLock sl (uiLock);
+    if (properties.name.has_value())
+        trackName = *properties.name;
+}
+
+// Other MoonTune instances can show these notes as a reference (song time, edited pitch).
+void MoonTuneAudioProcessor::publishReference()
+{
+    juce::String name;
+    {
+        const juce::ScopedLock sl (uiLock);
+        name = trackName;
+    }
+    if (name.isEmpty())
+        name = "MoonTune " + juce::String (referenceId);
+    const auto version = noteModel.getVersion();
+    if (version == publishedVersion && name == publishedName)
+        return;
+    publishedVersion = version;
+    publishedName = name;
+    const bool correction = getRenderOptions().scaleCorrection;
+    std::vector<RefNote> out;
+    for (const auto& n : noteModel.getSnapshot())
+        if (n.isNote())
+            out.push_back ({ n.outStart(), n.outEnd(), n.editedPitch (correction) });
+    ReferenceRegistry::get().publish (referenceId, name, std::move (out));
 }
 
 void MoonTuneAudioProcessor::pollAra()

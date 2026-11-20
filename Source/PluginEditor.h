@@ -71,7 +71,10 @@ private:
     juce::Label engineLabel, gridLabel;
     juce::TextButton cleanButton { "HARMONY CLEAN" }, trueVoiceButton { "TRUE VOICE" }, hybridButton { "HYBRID" };
     std::unique_ptr<juce::ParameterAttachment> engineAttachment;
-    juce::ComboBox gridBox;
+    juce::ComboBox gridBox, refBox;
+    juce::StringArray refNames;
+    juce::uint64 refShownChanges = 0;
+    void updateReference();
     juce::ToggleButton tripletButton { "3" }, followButton { "FOLLOW" }, auditionButton { "AUDITION" };
     juce::TextButton showAllButton { "SHOW ALL" };
     juce::TextButton editToolButton { "EDIT" }, splitToolButton { "SPLIT" }, gainToolButton { "GAIN" },

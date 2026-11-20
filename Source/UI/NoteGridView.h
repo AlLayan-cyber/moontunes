@@ -6,6 +6,7 @@
 #include <set>
 
 #include "Model/NoteModel.h"
+#include "Model/ReferenceRegistry.h"
 #include "Model/EditHistory.h"
 #include "Music/KeyScale.h"
 #include "Analysis/AnalysisResult.h"
@@ -56,6 +57,10 @@ public:
     // BREATH mode: only breaths / consonants can be clicked and lassoed (notes are left alone);
     // turning it on selects every breath.
     void setBreathMode (bool);
+
+    // Notes of another track shown behind this track's notes (read-only: never selected, moved
+    // or hit; outlines in their own colour, like Melodyne's other tracks).
+    void setReferenceNotes (std::shared_ptr<const std::vector<RefNote>> notes);
     bool isBreathMode() const noexcept { return breathMode; }
     bool isSelectable (const Note&) const noexcept;
 
@@ -181,6 +186,8 @@ private:
 
     void paintGrid (juce::Graphics&, juce::Rectangle<int> area);
     void paintNotes (juce::Graphics&, juce::Rectangle<int> area);
+    void paintReference (juce::Graphics&, juce::Rectangle<int> area);
+    std::shared_ptr<const std::vector<RefNote>> referenceNotes;
     void paintNoise (juce::Graphics&, juce::Rectangle<int> area);
     void paintNoteShape (juce::Graphics&, const Note&, juce::Colour, bool selected);
     void paintPitchRuler (juce::Graphics&, juce::Rectangle<int> area);

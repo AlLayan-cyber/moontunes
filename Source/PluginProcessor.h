@@ -12,6 +12,7 @@
 #include "Analysis/AnalysisManager.h"
 #include "DSP/RenderManager.h"
 #include "DSP/HeldTone.h"
+#include "Model/ReferenceRegistry.h"
 #include "Model/EditHistory.h"
 #include "ARA/MoonTuneARA.h"
 
@@ -90,6 +91,9 @@ public:
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
+    void updateTrackProperties (const TrackProperties& properties) override;   // track name for the reference list
+    int getReferenceId() const noexcept { return referenceId; }
+    void publishReference();   // timer (5 Hz); public for tests
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorParameter* getBypassParameter() const override;
@@ -179,6 +183,9 @@ private:
 
     // --- ARA (message thread) ---
     void timerCallback() override;
+    int referenceId = 0;                    // this instance in ReferenceRegistry
+    juce::uint32 publishedVersion = 0xffffffffu;
+    juce::String trackName, publishedName;  // trackName guarded by uiLock
     void pollAra();
     std::atomic<bool> araActive { false };
     struct AraRegion

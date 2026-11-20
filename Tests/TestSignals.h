@@ -73,6 +73,39 @@ inline void addNoise (std::vector<float>& out, double sampleRate, double t0, dou
     }
 }
 
+// Shaped noise through RBJ band-pass resonators (centre Hz, Q, gain) - closer to real consonants
+// and breaths than one-pole noise: "sh" ~ {2800 Hz, Q 1.2} + {4500, 1.5}; an open-mouth inhale ~
+// {650, 2} + {1300, 2} + {2600, 2.5} with a weaker high part.
+struct Resonance { double hz, q, gain; };
+inline void addShapedNoise (std::vector<float>& out, double sampleRate, double t0, double t1, float level,
+                            std::initializer_list<Resonance> bands, juce::uint32 seed = 1)
+{
+    juce::Random rng ((juce::int64) seed);
+    const auto a = (juce::int64) (t0 * sampleRate), b = std::min ((juce::int64) out.size(), (juce::int64) (t1 * sampleRate));
+    std::vector<float> w ((size_t) std::max<juce::int64> (0, b - a)), acc (w.size(), 0.0f);
+    for (auto& v : w) v = rng.nextFloat() * 2.0f - 1.0f;
+    for (const auto& r : bands)
+    {
+        const double w0 = 2.0 * juce::MathConstants<double>::pi * r.hz / sampleRate, alpha = std::sin (w0) / (2.0 * r.q);
+        const double a0 = 1.0 + alpha, b0 = alpha / a0, b2 = -alpha / a0, a1 = -2.0 * std::cos (w0) / a0, a2 = (1.0 - alpha) / a0;
+        double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        for (size_t i = 0; i < w.size(); ++i)
+        {
+            const double y = b0 * w[i] + b2 * x2 - a1 * y1 - a2 * y2;
+            x2 = x1; x1 = w[i]; y2 = y1; y1 = y;
+            acc[i] += (float) (y * r.gain);
+        }
+    }
+    double ms = 0.0;
+    for (auto v : acc) ms += (double) v * v;
+    const float norm = acc.empty() ? 0.0f : (float) (1.0 / std::sqrt (ms / (double) acc.size() + 1.0e-20));
+    for (size_t i = 0; i < acc.size(); ++i)
+    {
+        const double fade = std::min (1.0, std::min ((double) i / (0.01 * sampleRate), (double) (acc.size() - i) / (0.01 * sampleRate)));
+        out[(size_t) a + i] += acc[i] * norm * level * (float) fade;
+    }
+}
+
 // Smooth envelope: attack/release ramps of `ramp` seconds inside [t0, t1].
 inline double envelope (double t, double t0, double t1, double ramp = 0.02)
 {

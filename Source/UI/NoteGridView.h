@@ -50,7 +50,8 @@ public:
     enum class Tool { edit, split, gain, pencil };
     void setTool (Tool);
     Tool getTool() const noexcept { return tool; }
-    std::function<void (Tool)> onToolChanged;   // changed from the keyboard (E / S / G / P) or the menu
+    std::function<void (Tool)> onToolChanged;   // changed from the keyboard (E / S / G / P), the menu or an empty click
+    std::function<void (bool)> onBreathModeChanged;   // breath mode left by a click on empty space
 
     // BREATH mode: only breaths / consonants can be clicked and lassoed (notes are left alone);
     // turning it on selects every breath.

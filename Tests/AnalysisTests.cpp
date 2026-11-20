@@ -212,6 +212,28 @@ public:
             expectEquals ((int) r.notes.size(), 3);
         }
 
+        beginTest ("\"sh\" and \"s\" are consonants, a real-sounding inhale is a breath");
+        {
+            const double sr = 48000.0;
+            // phrase 1 ... inhale in the pause ... "sh" + vowel ... vowel + "s" ... "shch" mid-word
+            auto audio = renderMelody ({ { 0.1, 0.6, 64 }, { 1.30, 1.8, 67 }, { 2.0, 2.4, 65 }, { 2.62, 3.0, 62 } }, sr, 3.4);
+            const float vowelRms = 0.1f;
+            addShapedNoise (audio, sr, 0.75, 1.10, vowelRms * 0.12f, { { 650, 2.0, 1.0 }, { 1300, 2.0, 0.8 }, { 2600, 2.5, 0.5 }, { 5000, 1.0, 0.15 } }, 21); // inhale, ~ -18 dB
+            addShapedNoise (audio, sr, 1.15, 1.30, vowelRms * 0.5f, { { 2800, 1.2, 1.0 }, { 4500, 1.5, 0.6 } }, 22);  // "sh" before the vowel
+            addShapedNoise (audio, sr, 2.40, 2.55, vowelRms * 0.4f, { { 6500, 1.0, 1.0 }, { 9000, 1.5, 0.5 } }, 23);  // "s" after the vowel
+            addShapedNoise (audio, sr, 1.80, 2.00, vowelRms * 0.25f, { { 2400, 1.5, 1.0 }, { 3800, 1.5, 0.7 } }, 24); // soft "sh" between vowels
+            const auto r = VocalAnalyzer::analyseBuffer (audio.data(), (int) audio.size(), sr);
+            auto kindAt = [&r] (double t)
+            {
+                for (const auto& nz : r.noise) if (t >= nz.startSeconds - 0.005 && t <= nz.endSeconds + 0.005) return nz.kind;
+                return 0;
+            };
+            expectEquals (kindAt (0.92), (int) NoiseRegion::breath, "inhale");
+            expectEquals (kindAt (1.22), (int) NoiseRegion::sibilant, "sh before a vowel");
+            expectEquals (kindAt (2.48), (int) NoiseRegion::sibilant, "s after a vowel");
+            expectEquals (kindAt (1.90), (int) NoiseRegion::sibilant, "soft sh between vowels");
+        }
+
         beginTest ("Centre pitch helper matches note pitch");
         {
             auto audio = renderMelody ({ { 0.1, 0.9, 65.3 } }, 48000.0, 1.0);

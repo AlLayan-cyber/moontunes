@@ -1254,6 +1254,34 @@ void NoteGridView::mouseDown (const juce::MouseEvent& e)
     int index = -1;
     const auto hit = hitTestNote (e.position, index);
 
+    // A click on empty space in any mode other than plain Edit (Scissors, Gain, Pencil, Breath)
+    // goes back to Edit. With the pencil, "empty" means no note at that time at all (a stroke may
+    // start above or below a note).
+    if (! e.mods.isPopupMenu() && index < 0 && (tool != Tool::edit || breathMode))
+    {
+        bool overNoteTime = false;
+        if (tool == Tool::pencil)
+        {
+            const double t = xToSeconds (e.position.x);
+            for (const auto& n : notes)
+                if (n.isNote() && t >= n.outStart() - 0.02 && t <= n.outEnd() + 0.02) { overNoteTime = true; break; }
+        }
+        if (! overNoteTime)
+        {
+            if (tool != Tool::edit)
+            {
+                setTool (Tool::edit);
+                if (onToolChanged) onToolChanged (Tool::edit);
+            }
+            if (breathMode)
+            {
+                setBreathMode (false);
+                if (onBreathModeChanged) onBreathModeChanged (false);
+            }
+            return;
+        }
+    }
+
     // Pencil: draw (or with Ctrl/Cmd erase) the pitch curve over the notes under the stroke.
     if (! e.mods.isPopupMenu() && tool == Tool::pencil)
     {

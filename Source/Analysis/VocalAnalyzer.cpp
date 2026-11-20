@@ -122,7 +122,7 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
         std::vector<float> audio ((size_t) (s.end - s.start));
         reader (s.start, audio.data(), (int) audio.size());
 
-        std::vector<double> sq (audio.size() + 1, 0.0), hq (audio.size() + 1, 0.0);
+        std::vector<double> sq (audio.size() + 1, 0.0), hq (audio.size() + 1, 0.0), mq (audio.size() + 1, 0.0);
         for (size_t i = 0; i < audio.size(); ++i)
             sq[i + 1] = sq[i] + (double) audio[i] * audio[i];
         {
@@ -140,6 +140,37 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
                 hq[i + 1] = hq[i] + y * y;
             }
         }
+        {
+            // 1.5 kHz high-pass, 4th order (two RBJ sections): "sh" and "s" put almost all their
+            // energy above it, a breath keeps a good part below (vocal-tract resonances of an
+            // open mouth around 0.5 - 1.5 kHz).
+            const double w0 = 2.0 * juce::MathConstants<double>::pi * std::min (1500.0, 0.4 * sampleRate) / sampleRate;
+            const double c = std::cos (w0);
+            double y = 0.0;
+            double s1[2] {}, s2[2] {};
+            const double qs[2] { 0.5412, 1.3066 };   // Butterworth 4th order
+            double bq[2][5];
+            for (int q = 0; q < 2; ++q)
+            {
+                const double alpha = std::sin (w0) / (2.0 * qs[q]);
+                const double a0 = 1.0 + alpha;
+                bq[q][0] = (1.0 + c) / 2.0 / a0; bq[q][1] = -(1.0 + c) / a0; bq[q][2] = bq[q][0];
+                bq[q][3] = -2.0 * c / a0;        bq[q][4] = (1.0 - alpha) / a0;
+            }
+            for (size_t i = 0; i < audio.size(); ++i)
+            {
+                double x = audio[i];
+                for (int q = 0; q < 2; ++q)
+                {
+                    // transposed direct form II
+                    y = bq[q][0] * x + s1[q];
+                    s1[q] = bq[q][1] * x - bq[q][3] * y + s2[q];
+                    s2[q] = bq[q][2] * x - bq[q][4] * y;
+                    x = y;
+                }
+                mq[i + 1] = mq[i] + y * y;
+            }
+        }
 
         const int f0 = std::max (0, (int) std::ceil ((double) s.start / sampleRate / hop - 1.0e-9));
         const int f1 = std::min (numFrames - 1, (int) std::floor ((double) s.end / sampleRate / hop - 1.0e-9));
@@ -154,6 +185,7 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
             result.frames[(size_t) fi].levelDb = (float) (10.0 * std::log10 (ms + 1.0e-12));
             const double e = sq[(size_t) hi] - sq[(size_t) lo];
             result.frames[(size_t) fi].hfRatio = e > 1.0e-12 ? (float) juce::jlimit (0.0, 1.0, (hq[(size_t) hi] - hq[(size_t) lo]) / e) : 0.0f;
+            result.frames[(size_t) fi].midHfRatio = e > 1.0e-12 ? (float) juce::jlimit (0.0, 1.0, (mq[(size_t) hi] - mq[(size_t) lo]) / e) : 0.0f;
         }
         spanAudio.push_back (std::move (audio));
     }
@@ -193,9 +225,22 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
     segmentNotes (result, settings);
 
     // Noise regions: audible unvoiced runs of at least 15 ms, classified as
-    //   sibilant ("s", "ts", "sh"): most energy above 4 kHz;
+    //   sibilant ("s", "ts", "sh", "shch", "ch"): most energy above 4 kHz, or nearly all of it
+    //            above 1.5 kHz ("sh" sits at 2 - 5 kHz), or mostly above 1.5 kHz and loud;
     //   plosive  ("k", "t", "p"):   short burst right after a quiet closure;
-    //   breath:                      everything else (longer, broadband, darker).
+    //   breath:                      everything else (quieter, with resonances below 1.5 kHz).
+    // Level reference for "loud": the median level of the sung (voiced) frames.
+    float voicedRef = -30.0f;
+    {
+        std::vector<float> lv;
+        for (const auto& f : result.frames)
+            if (f.cls == FrameClass::Voiced) lv.push_back (f.levelDb);
+        if (! lv.empty())
+        {
+            std::nth_element (lv.begin(), lv.begin() + (long) lv.size() / 2, lv.end());
+            voicedRef = lv[lv.size() / 2];
+        }
+    }
     const int minNoise = std::max (1, (int) std::lround (0.015 / hop));
     for (int i = 0; i < numFrames;)
     {
@@ -206,24 +251,27 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
         if (j - i >= minNoise)
         {
             NoiseRegion nz { std::max (0.0, (i - 0.5) * hop), (j - 0.5) * hop, NoiseRegion::breath };
-            double eSum = 0.0, hfSum = 0.0;
+            double eSum = 0.0, hfSum = 0.0, midSum = 0.0;
             float peak = -120.0f;
             for (int k = i; k < j; ++k)
             {
                 const auto& f = result.frames[(size_t) k];
                 const double e = std::pow (10.0, f.levelDb / 10.0);
-                eSum += e; hfSum += e * f.hfRatio;
+                eSum += e; hfSum += e * f.hfRatio; midSum += e * f.midHfRatio;
                 peak = std::max (peak, f.levelDb);
             }
             const double hf = eSum > 0.0 ? hfSum / eSum : 0.0;
+            const double mid = eSum > 0.0 ? midSum / eSum : 0.0;
+            const double meanDb = eSum > 0.0 ? 10.0 * std::log10 (eSum / (double) (j - i)) : -120.0;
+            const bool fricative = hf >= 0.4 || mid >= 0.85 || (mid >= 0.7 && meanDb > voicedRef - 18.0);
             float before = -120.0f;
             for (int k = std::max (0, i - 4); k < i; ++k) before = std::max (before, result.frames[(size_t) k].levelDb);
             const double dur = nz.endSeconds - nz.startSeconds;
             const bool burst = dur <= 0.06 && (before < peak - 10.0f || i == 0 || result.frames[(size_t) i - 1].cls == FrameClass::Silence);
-            if (burst && hf < 0.6)
+            if (burst && hf < 0.6 && ! (mid >= 0.85 && dur > 0.035))
                 nz.kind = NoiseRegion::plosive;      // short burst after a closure: k / t / p
-            else if (hf >= 0.4)
-                nz.kind = NoiseRegion::sibilant;     // s / ts / sh
+            else if (fricative)
+                nz.kind = NoiseRegion::sibilant;     // s / ts / sh / ch
             else if (dur < 0.08)
                 nz.kind = NoiseRegion::plosive;
             result.noise.push_back (nz);

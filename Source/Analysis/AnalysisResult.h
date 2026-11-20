@@ -24,6 +24,7 @@ struct AnalysisFrame
     FrameClass cls = FrameClass::Silence;
     bool interpolated = false;                              // pitch bridged over a short dropout
     float hfRatio = 0.0f;                                   // share of the energy above ~4 kHz (sibilants)
+    float midHfRatio = 0.0f;                                // share above ~1.5 kHz ("sh" lives at 2-5 kHz)
 };
 
 struct AnalysedNote
@@ -46,7 +47,7 @@ struct NoiseRegion
 
 struct AnalysisResult
 {
-    static constexpr int analyzerVersion = 3;   // bump when results change
+    static constexpr int analyzerVersion = 4;   // bump when results change
 
     double hopSeconds = 0.005;
     std::vector<AnalysisFrame> frames;          // frame i is centred at i * hopSeconds

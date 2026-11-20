@@ -215,6 +215,11 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
     pencilToolButton.onClick = [this] { setTool (NoteGridView::Tool::pencil); };
     editToolButton.setToggleState (true, juce::dontSendNotification);
     grid.onToolChanged = [this] (NoteGridView::Tool t) { setTool (t); };
+    grid.onBreathModeChanged = [this] (bool on)
+    {
+        breathButton.setToggleState (on, juce::dontSendNotification);
+        inspector.setSelection (grid.getSelection());
+    };
 
     styleButton (playButton, Colours::accent);
     playButton.setTooltip ("Play / stop from the marker (Space). Click the time ruler: move the marker; double-click: "

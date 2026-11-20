@@ -36,7 +36,7 @@
 
 ## Продукт
 MoonTune — редактор вокала в духе Melodyne. VST3 (Windows, macOS), AU (macOS), **ARA 2**.
-C++20, JUCE 8.0.10, CMake, ARA SDK 2.2.0 (FetchContent). Версия сейчас **0.3.4** (0.3.3 + диагностика ARA; ещё не собиралась).
+C++20, JUCE 8.0.10, CMake, ARA SDK 2.2.0 (FetchContent). Версия сейчас **0.3.5**.
 Коды AU: тип `aufx`, subtype `MnTn`, manufacturer `MnML`. Bundle id `com.moonmusiclabel.moontune`.
 
 ## Сборка и релизы
@@ -71,6 +71,18 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
 но в меню «Edit with» его нет). Лог показывает и запросы контента от хоста.
 Следующий шаг: собрать 0.3.4, пользователь запускает в Logic и Fender Studio Pro (там нет пункта
 «Edit with MoonTune», работает только как инсерт) и присылает лог + фото окна; по логу чинить ARA.
+
+## Что вошло в 0.3.5
+- Анализатор: «ш»/«с» больше не считаются дыханием (доля энергии выше 1.5 кГц + громкость), analyzerVersion 4.
+- Клик по пустому месту в любом режиме (ножницы, gain, карандаш, breath) возвращает EDIT.
+- Референс (меню REF): ноты MoonTune с другой дорожки видны голубыми контурами за своими нотами,
+  только для чтения (`Source/Model/ReferenceRegistry.h`, общий список экземпляров в процессе хоста).
+
+## Fender «Edit with» (не решено)
+Лог 0.3.4 на Windows: ARA в Fender работает полностью через инсерт (все роли, регион, доступ к аудио,
+хост спрашивает ноты). В «Edit with» MoonTune всё равно нет, хотя в Plugins-en.settings записан как
+Auto-Tune (EventEditor=1 + ARAModule). Предложено пробовать Event FX → MoonTune; вопрос про Vovious
+(другой JUCE ARA-плагин) пользователь отклонил.
 
 ## Открытая проблема (главная задача сейчас)
 **Logic Pro: ARA не читает вокал.** Плагин виден в Менеджере плагинов как `MoonTune` (effect) и `MoonTune (ARA)`,

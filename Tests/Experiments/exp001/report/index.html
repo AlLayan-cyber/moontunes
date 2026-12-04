@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonTune EXP-001</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab report, calm and exact. IDEA: a research poster for one experiment.
+   PICTURE: the bias sweep chart, the experiment's main result. COLOUR: oxford blue band,
+   white panels, magenta for the verdicts. TYPE: Red Hat Display / Red Hat Text. LAYOUT: band, then findings. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#13203d,#e7ecf7);--mute:light-dark(#55607a,#a3adc4);--band:#0b1f4b;--line:light-dark(#dfe4ee,#22305a);--hot:#e0115f;--panel:light-dark(#f4f6fb,#0d1a3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;text-wrap:balance;margin:0 0 .5em}
+h1{font-size:clamp(28px,4.4vw,46px)}h2{font-size:clamp(22px,2.6vw,30px)}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}.wrap{max-width:1180px;margin:0 auto}
+p{max-width:70ch}img{max-width:100%;height:auto;display:block;border-radius:8px;background:#fff}
+.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:var(--band);color:#fff}
+.hero p{color:#cfd8ef}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:24px 0 28px}
+.kpi{background:#132c66;border-radius:10px;padding:14px 16px}
+.kpi b{display:block;font:700 clamp(26px,3vw,34px)/1.1 "Red Hat Display",sans-serif;color:#fff}
+.kpi span{font-size:14px;color:#cfd8ef}
+.kpi.hot b{color:#ff5c96}
+.fighero{background:#fff;border-radius:12px;padding:10px}
+</style>
+<header class="band hero"><div class="wrap">
+<p style="margin:0 0 8px;font-weight:600">MoonTune 0.3.5 · эксперимент EXP-001 · 4 декабря 2026</p>
+<h1>Определение высоты не путает октавы на чистом голосе; слабое место — реверберация</h1>
+<p>Проверено поведение текущего <code>PitchDetector</code> на синтетических голосах с известной F0: 18 сценариев × 9 высот (82–880 Гц), 13 значений <code>longerLagBias</code> и два значения <code>maxCandidates</code>. Логика выбора F0 не менялась.</p>
+<div class="kpis">
+<div class="kpi"><b>0 %</b><span>грубых ошибок на 14 из 18 сценариев (слабая/отсутствующая 1-я гармоника, гласные, вибрато, смена регистра); ещё в двух — только выше диапазона</span></div>
+<div class="kpi"><b>0,2–5 ц</b><span>медианная ошибка высоты на этих сигналах</span></div>
+<div class="kpi"><b>0 %</b><span>ошибок «на октаву вверх» при нынешнем bias 0.15</span></div>
+<div class="kpi hot"><b>4–51 %</b><span>грубых ошибок в кадрах с сильной реверберацией</span></div>
+</div>
+<div class="fighero"><img src="01_bias_sweep.png" alt="Грубые ошибки F0 в зависимости от longerLagBias" width="980" height="460"></div>
+</div></header>
+
+<style>
+.find{display:grid;gap:22px}
+.item{border-top:2px solid var(--line);padding-top:16px}
+.item h3{font:700 19px/1.3 "Red Hat Display",sans-serif;margin:0 0 6px}
+.v{color:var(--hot);font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px;align-items:start}
+figure{margin:0}figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+</style>
+<section class="band"><div class="wrap find">
+<h2>Что показал эксперимент</h2>
+
+<div class="item"><h3>1. <code>longerLagBias = 0.15</code> не сдвигает высоту на октаву вверх</h3>
+<p><span class="v">Подозрение из ТЗ не подтвердилось.</span> Ошибки «вверх» (выбрана 2-я или 3-я гармоника, T/2 и T/3) появляются только при bias ≥ 0.225. Без смещения (0) детектор, наоборот, в 9,4 % кадров уходит на октаву вниз. Безошибочное окно на чистых сигналах — от 0.025 до 0.20; нынешние 0.15 внутри него. На сигналах с реверберацией 0.075–0.10 дают чуть меньше ошибок (≈17 % против 20 %), но разница мала и получена только на синтетике.</p></div>
+
+<div class="item"><h3>2. Ограничение до 5 кандидатов не теряет верную F0</h3>
+<p>С <code>maxCandidates = 5</code> и <code>= 20</code> результаты совпадают до кадра: 2,86 % грубых ошибок в обоих случаях. Отсечение срабатывает в половине кадров, но отбрасывает только лишние кратные периоды.</p></div>
+
+<div class="item"><h3>3. Сложный гармонический баланс — без ошибок</h3>
+<p>Слабая, почти отсутствующая и полностью отсутствующая 1-я гармоника, доминирующая 2-я или 3-я, баланс, меняющийся внутри ноты, гласные «а», «и», «у», вибрато ±60 центов, переход грудь→голова, дрожание и придых: <b>0 % грубых ошибок на всех 9 высотах</b>.</p></div>
+
+<div class="two">
+<figure><img src="03_gross_heatmap.png" alt="Таблица грубых ошибок по сценариям и высотам" width="1040" height="800"><figcaption>Грубые ошибки (> 50 центов) при текущих настройках. Ошибки есть только в двух сценариях с реверберацией и в глиссандо до 1760 Гц.</figcaption></figure>
+<figure><img src="02_traces.png" alt="Истинная и определённая F0 в шести случаях" width="1300" height="1066"><figcaption>Истинная (серая) и определённая (синяя) высота в характерных случаях.</figcaption></figure>
+</div>
+
+<div class="item"><h3>4. Реальная слабость — реверберация</h3>
+<p><span class="v">Здесь есть что улучшать.</span> С сильной реверберацией (40 % «мокрого» сигнала, время спада около 1,5 с):</p>
+<ul>
+<li><b>Смена ноты на квинту:</b> хвост старой ноты и новая нота вместе дают общий период, и детектор на 0,2–0,5 с выбирает «общий бас» на 19 полутонов ниже (на низких нотах — на 24–31 выше). От 1 до 40 % кадров в зависимости от высоты.</li>
+<li><b>Вибрато в реверберации:</b> ошибки в основном 55–80 центов: хвост смешивает разные фазы вибрато. Отчасти это неоднозначность самой «истинной» высоты, но на 262 Гц есть и настоящий промах на дуодециму вверх.</li>
+</ul>
+<p>Для MoonTune это важно меньше, чем кажется: он работает с сухим вокалом. Но вокал, записанный в комнате или с гарнитуры, частично так и звучит.</p></div>
+
+<div class="item"><h3>5. Глиссандо выше 1400 Гц — граница диапазона, а не ошибка</h3>
+<p>Все ошибки глиссандо 880→1760 Гц приходятся на кадры выше <code>maxF0 = 1400 Гц</code> (≈ F6). Это заданный предел детектора. Если нужны свистковые ноты, предел придётся поднять отдельно.</p></div>
+
+<div class="two">
+<div class="item"><h3>6. Нынешний confidence не отличает ошибки</h3>
+<p><span class="v">Подтверждает п. 2.3 ТЗ.</span> 70 % грубых ошибок имеют confidence выше 0.9: высокая периодичность не говорит о том, что выбрана именно основная частота. Нужна отдельная оценка уверенности.</p></div>
+<figure><img src="05_confidence.png" alt="Распределение confidence для верных и ошибочных кадров" width="960" height="360"></figure>
+</div>
+
+<figure><img src="04_error_hist.png" alt="Распределение ошибки высоты в центах" width="1300" height="420"><figcaption>Точность в кадрах без грубых ошибок: на чистых и движущихся сигналах медиана 0,3 цента; с дрожанием, придыхом и реверберацией — 4,6 цента.</figcaption></figure>
+
+<div class="item"><h3>7. <code>decimate()</code>: исправлено</h3>
+<p>В начале сигнала код формировал указатель до начала массива (<code>x + centre - half</code>) — по стандарту C++ это неопределённое поведение, даже если читались только верные элементы. Теперь элементы берутся по индексу от начала массива. Результаты анализа после исправления совпадают с прежними бит в бит. Все 448 проверок анализа прошли под AddressSanitizer и UndefinedBehaviorSanitizer: ни одного выхода за границы массива и ни одной ошибки неопределённого поведения.</p></div>
+</div></section>
+
+<style>.rec{background:var(--panel)}.rec ol{padding-left:1.2em;max-width:80ch}.rec li{margin-bottom:10px}</style>
+<section class="band rec"><div class="wrap">
+<h2>Что делать дальше</h2>
+<ol>
+<li><b>Не менять <code>longerLagBias</code> и <code>maxCandidates</code>.</b> Данные не показывают выигрыша, кроме небольшого на реверберации. Вернуться к 0.075–0.10 только если это подтвердится на реальных записях.</li>
+<li><b>EXP-002 — реальные записи.</b> Нужен вокал с эталонной высотой: ручная разметка или высота, выгруженная из Melodyne, на тех же файлах. Синтетика не покрывает хрип, fry и придыхание настоящего голоса.</li>
+<li><b>Новая оценка уверенности</b> (п. 2.3): гармоническая согласованность кандидата (у «общего баса» нет своих нечётных гармоник), устойчивость траектории, близость альтернативных кандидатов.</li>
+<li><b>Против «общего баса» в реверберации:</b> отдельный эксперимент со штрафом для кандидата на октаву и ниже предыдущей устойчивой высоты, если рядом есть кандидат почти той же силы. Вносить только после замера.</li>
+</ol>
+<p style="color:var(--mute);font-size:14px">Ограничения: только синтетические сигналы (гармонический источник, форманты, вибрато, дрожание, придых, реверберация Шрёдера), 1,6 с на сигнал, 301 кадр. Программа эксперимента: <code>Tests/Experiments/Exp001PitchCandidates.cpp</code>; в плагин и сборку она не входит.</p>
+</div></section>
+
+</body>
+</html>

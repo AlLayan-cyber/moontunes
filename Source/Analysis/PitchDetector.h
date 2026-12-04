@@ -27,6 +27,25 @@ struct PitchDetectorSettings
     float maxF0 = 1400.0f;        // ~F6 - above soprano high notes
     double hopSeconds = 0.005;
     double windowSeconds = 0.025;
+
+    // Candidate selection (the defaults are the shipping values; changed only by experiments).
+    float longerLagBias = 0.15f;  // Viterbi cost per octave below the frame's shortest-lag candidate
+    int maxCandidates = 5;        // shortest-lag CMNDF dips kept per frame
+};
+
+// Per-frame internals of one analyse() call, for experiments and diagnostics (EXP-001).
+struct PitchDetectorDiagnostics
+{
+    struct Candidate { float pitch, cmndf, lag; };
+    struct Frame
+    {
+        int frameIndex = 0;
+        bool audible = false;
+        std::vector<Candidate> candidates;   // after the maxCandidates cut, ordered by lag
+        int droppedCandidates = 0;           // dips below the threshold that the cut removed
+        int chosen = -1;                     // Viterbi state: candidate index, or -1 = unvoiced
+    };
+    std::vector<Frame> frames;
 };
 
 class PitchDetector
@@ -38,7 +57,8 @@ public:
     // position `startSeconds`. Writes frames into `frames` at global indices
     // (frame i centred at i * hop). `frames` must already be large enough.
     static void analyse (const float* samples, int numSamples, double sampleRate, double startSeconds,
-                         const Settings&, std::vector<AnalysisFrame>& frames, float silenceGateDb);
+                         const Settings&, std::vector<AnalysisFrame>& frames, float silenceGateDb,
+                         PitchDetectorDiagnostics* diagnostics = nullptr);
 
     // Exposed for tests.
     static std::vector<float> decimate (const float* x, int n, int factor);

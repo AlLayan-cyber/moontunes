@@ -12,6 +12,64 @@ namespace
 {
     bool isVoiced (const AnalysisFrame& f) noexcept { return f.cls == FrameClass::Voiced; }
 
+    // Background hum / rumble in pauses (mains, a fridge, traffic, the mic stand) can look periodic
+    // to the pitch tracker: short "notes" at 50 - 75 Hz, far below the singer and much quieter.
+    // Like Melodyne / Auto-Tune, a periodic run is kept as voice only if it lies within reach of the
+    // singer's own range or is loud: a run more than an octave below the lowest notes the singer
+    // sings at normal level AND 12 dB or more below the singer's median level is background.
+    // (Measured on a real take: 20 such runs at 55 - 73 Hz, 19 - 28 dB below the voice, singer's
+    // low end ~330 Hz; a male take's low runs at -7..-13 dB, real fry / scoops, stay.)
+    void removeBackgroundHum (AnalysisResult& r)
+    {
+        auto& fr = r.frames;
+        std::vector<float> lv;
+        for (const auto& f : fr)
+            if (isVoiced (f) && std::isfinite (f.pitch)) lv.push_back (f.levelDb);
+        if (lv.size() < 60)
+            return;
+        std::nth_element (lv.begin(), lv.begin() + (long) lv.size() / 2, lv.end());
+        const float ref = lv[lv.size() / 2];
+
+        std::vector<float> pv;   // pitch of frames sung at normal level
+        for (const auto& f : fr)
+            if (isVoiced (f) && std::isfinite (f.pitch) && f.levelDb > ref - 6.0f) pv.push_back (f.pitch);
+        if (pv.size() < 40)
+            return;
+        const size_t k5 = pv.size() / 20;
+        std::nth_element (pv.begin(), pv.begin() + (long) k5, pv.end());
+        const float low = pv[k5];
+
+        const int n = (int) fr.size();
+        for (int i = 0; i < n;)
+        {
+            if (! isVoiced (fr[(size_t) i])) { ++i; continue; }
+            int j = i;
+            while (j < n && isVoiced (fr[(size_t) j])) ++j;
+            std::vector<float> p;
+            double e = 0.0;
+            for (int q = i; q < j; ++q)
+            {
+                if (std::isfinite (fr[(size_t) q].pitch)) p.push_back (fr[(size_t) q].pitch);
+                e += std::pow (10.0, fr[(size_t) q].levelDb / 10.0);
+            }
+            if (! p.empty())
+            {
+                std::nth_element (p.begin(), p.begin() + (long) p.size() / 2, p.end());
+                const float med = p[p.size() / 2];
+                const double lev = 10.0 * std::log10 (e / (double) (j - i) + 1.0e-12);
+                if (med < low - 12.0f && lev < ref - 12.0)
+                    for (int q = i; q < j; ++q)
+                    {
+                        auto& f = fr[(size_t) q];
+                        f.cls = FrameClass::Unvoiced;
+                        f.pitch = std::numeric_limits<float>::quiet_NaN();
+                        f.confidence = 0.0f;
+                    }
+            }
+            i = j;
+        }
+    }
+
     // Confidence-weighted median of the pitch over frames [a, b), using the middle part only.
     float weightedCentre (const std::vector<AnalysisFrame>& frames, int a, int b, float trimFraction, float fallback)
     {
@@ -222,6 +280,7 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
             f.confidence = 0.0f;
         }
 
+    removeBackgroundHum (result);
     segmentNotes (result, settings);
 
     // Noise regions: audible unvoiced runs of at least 15 ms, classified as

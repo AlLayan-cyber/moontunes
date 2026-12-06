@@ -12,6 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # One version for everything: project(MoonTune VERSION x.y.z) in CMakeLists.txt.
+      - name: Version
+        shell: bash
+        run: |
+          v=$(sed -nE 's/^project\(MoonTune VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$v" || { echo "version not found in CMakeLists.txt"; exit 1; }
+          echo "MOONTUNE_VERSION=$v" >> "$GITHUB_ENV"
+          echo "MoonTune $v"
+
       - name: Configure (Visual Studio, x64)
         run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
 
@@ -31,7 +40,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc /DAppVersion=0.3.1 "/DSourceDir=$PWD\build\MoonTune_artefacts\Release\VST3" /O"$PWD\dist" Installer\Windows\MoonTune.iss
+          & $iscc "/DAppVersion=$env:MOONTUNE_VERSION" "/DSourceDir=$PWD\build\MoonTune_artefacts\Release\VST3" /O"$PWD\dist" Installer\Windows\MoonTune.iss
 
       - name: Upload Windows installer
         continue-on-error: true
@@ -77,14 +86,29 @@ jobs:
       - name: Tools
         run: brew install ninja || true
 
+      - name: Version
+        run: |
+          v=$(sed -nE 's/^project\(MoonTune VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$v" || { echo "version not found in CMakeLists.txt"; exit 1; }
+          echo "MOONTUNE_VERSION=$v" >> "$GITHUB_ENV"
+          echo "MoonTune $v"
+
       - name: Configure (universal arm64 + x86_64)
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build AU, VST3 and tests
         run: cmake --build build --parallel 3
 
-      # Ad-hoc signature: required for the plug-ins to load on Apple Silicon. (A Developer ID
-      # signature + notarisation needs an Apple developer account; see BUILD.md.)
+      # The bundles must carry the project version (what Logic / the Finder show).
+      - name: Check plug-in versions
+        run: |
+          R=build/MoonTune_artefacts/Release
+          for b in $R/AU/MoonTune.component $R/VST3/MoonTune.vst3; do
+            got=$(defaults read "$PWD/$b/Contents/Info.plist" CFBundleShortVersionString)
+            echo "$b: $got"
+            test "$got" = "$MOONTUNE_VERSION" || { echo "expected $MOONTUNE_VERSION"; exit 1; }
+          done
+
       # Ad-hoc signature: required for the plug-ins to load on Apple Silicon. (A Developer ID
       # signature + notarisation needs an Apple developer account; see BUILD.md.)
       - name: Sign (ad hoc) and zip the plug-ins
@@ -118,7 +142,7 @@ jobs:
             pkgbuild --analyze --root pkg/$f pkg/$f.plist
             plutil -replace 0.BundleIsRelocatable -bool NO pkg/$f.plist
             pkgbuild --root pkg/$f --component-plist pkg/$f.plist --identifier com.moonmusiclabel.moontune.$f \
-                     --version 0.3.1 --install-location / pkg/out/$f.pkg
+                     --version "$MOONTUNE_VERSION" --install-location / pkg/out/$f.pkg
           done
           productbuild --distribution Installer/macOS/distribution.xml --resources Installer/macOS \
                        --package-path pkg/out dist/dmg/MoonTune.pkg

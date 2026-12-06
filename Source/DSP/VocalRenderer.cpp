@@ -227,11 +227,20 @@ namespace
         {
             const cf a = k < A.size() ? A[k] : cf(), b = k < B.size() ? B[k] : cf();
             const float ar = a.real(), ai = a.imag(), dr = b.real() - ar, di = b.imag() - ai;
+            // Straight-line interpolation of two complex amplitudes shrinks the magnitude when their
+            // phases differ (by cos(dphi/2) half-way): the upper harmonics of a real voice, whose
+            // phases jitter from frame to frame, lost ~1 dB of "air" this way. The magnitude is
+            // brought back to the straight line between |a| and |b| with a parabola through the
+            // half-way correction (exact at both frames).
+            const float mHalf = std::abs (0.5f * (a + b)), mTarget = 0.5f * (std::abs (a) + std::abs (b));
+            const float gHalf = mHalf > 1.0e-9f ? std::min (4.0f, mTarget / mHalf) : 1.0f;
+            const float gk = 4.0f * (gHalf - 1.0f);
             float* P = pr.data(); float* Q = pi_.data();
             const float* Z = zr.data(); const float* W = zi.data();
             for (int i = 0; i < n; ++i)
             {
-                const float cr = ar + dr * tt[i], ci = ai + di * tt[i];
+                const float t = tt[i], g = 1.0f + gk * t * (1.0f - t);
+                const float cr = (ar + dr * t) * g, ci = (ai + di * t) * g;
                 out[i] += cr * P[i] - ci * Q[i];
                 const float nr = P[i] * Z[i] - Q[i] * W[i];
                 Q[i] = P[i] * W[i] + Q[i] * Z[i];
@@ -1067,7 +1076,12 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
 
                 // PSOLA path for one signal (the voice or its residual): time-mapped baseline plus
                 // phase-locked PSOLA where the voice is edited. gOut = edit weight (5 ms smoothed).
-                auto psolaPath = [&] (const std::vector<float>& in, std::vector<float>& gOut) -> std::vector<float>
+                // noiseLike: the input is mostly aperiodic (Harmony Clean's residual: breath, air, the
+                // highs above the harmonic model). Overlapping grains of such a signal are uncorrelated
+                // and add in power, not in amplitude, so normalising by the window sum would lose up to
+                // 3 dB where grains overlap (measured: ~1.5 dB less breath and air on real vocals).
+                // Normalising by sqrt(sum w^2) keeps its power.
+                auto psolaPath = [&] (const std::vector<float>& in, std::vector<float>& gOut, bool noiseLike = false) -> std::vector<float>
                 {
                     auto inAt = [&] (long s) -> float { const long i = s - v.s0; return (i >= 0 && i < v.len) ? in[(size_t) i] : 0.0f; };
                     auto inCubic = [&] (double s) -> float { return cubicAt (in, s - v.s0); };
@@ -1080,25 +1094,41 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                         const double sc = sPos[(size_t) ci] + (c - ci);
                         const long S = std::lround (sc);
                         const double rfU = options.protectConsonants ? 1.0 : (double) ratioV[(size_t) ci];
-                        const bool exact = std::abs (rfU - 1.0) < 1.0e-6;
+                        // Follow the PSOLA phase offset: after a moved note the PSOLA voice is the original
+                        // shifted by D / (2 pi f0) (a fraction of a period). Where PSOLA hands back to this
+                        // baseline for a moment (a missed period mark, a voicing dip) an unshifted baseline
+                        // summed with the shifted voice comb-filtered it: a short dull "prrr" crunch.
+                        double tau = 0.0;
+                        if (Dv[(size_t) ci] != 0.0 && v.vwAt (sc) > 0.0)
+                        {
+                            const double Dw = Dv[(size_t) ci] - twoPi * std::round (Dv[(size_t) ci] / twoPi);
+                            tau = Dw / twoPi * fs / std::max (40.0, v.f0At (sc));
+                        }
+                        const bool exact = std::abs (rfU - 1.0) < 1.0e-6 && tau == 0.0;
                         for (int u = -H + 1; u < H; ++u)
                         {
                             const int idx = c + u;
                             if (idx < 0 || idx >= len) continue;
                             const float w = (float) (0.5 + 0.5 * std::cos (pi * u / H));
-                            base[(size_t) idx] += w * (exact ? inAt (S + u) : inCubic ((double) S + u * rfU));
+                            base[(size_t) idx] += w * (exact ? inAt (S + u) : inCubic (sc + tau + u * rfU));
                         }
                     }
 
                     // 3) Phase-locked PSOLA (voiced, edited parts).
-                    std::vector<float> acc ((size_t) len, 0.0f), ws ((size_t) len, 0.0f);
+                    std::vector<float> acc ((size_t) len, 0.0f), ws ((size_t) len, 0.0f), ws2 ((size_t) len, 0.0f);
                     {
-                        std::vector<int> marks;   // one per period where phi + theta1 crosses a whole cycle
+                        // Pitch marks and grain centres at their exact (fractional) positions: rounding
+                        // both to whole samples jittered every period by up to a sample, which on a steady
+                        // vowel put inter-harmonic noise only ~16-34 dB below the harmonics (measured on a
+                        // synthetic vowel moved 33 cents; Harmony Clean: 63-72 dB).
+                        std::vector<double> marks;   // one per period where phi + theta1 crosses a whole cycle
                         for (int i = 1; i < v.len; ++i)
                         {
                             if (v.vw[(size_t) i] <= 0.0f) continue;
                             const double p0 = v.phi[(size_t) i - 1] + v.theta1[(size_t) i - 1], p1 = v.phi[(size_t) i] + v.theta1[(size_t) i];
-                            if (std::floor (p1 / twoPi) > std::floor (p0 / twoPi)) marks.push_back (v.s0 + i);
+                            const double k = std::floor (p1 / twoPi);
+                            if (k > std::floor (p0 / twoPi) && p1 > p0)
+                                marks.push_back (v.s0 + i - 1 + juce::jlimit (0.0, 1.0, (k * twoPi - p0) / (p1 - p0)));
                         }
                         double prevPsi = 0.0;
                         size_t mi = 0;
@@ -1106,26 +1136,29 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                         {
                             const double s = sPos[(size_t) i];
                             const double psi = v.phiAt (s) + Dv[(size_t) i] + v.theta1At (s);
-                            const bool cross = i > 0 && std::floor (psi / twoPi) > std::floor (prevPsi / twoPi);
+                            const double kc = std::floor (psi / twoPi);
+                            const bool cross = i > 0 && kc > std::floor (prevPsi / twoPi);
+                            const double frac = (cross && psi > prevPsi) ? juce::jlimit (0.0, 1.0, (kc * twoPi - prevPsi) / (psi - prevPsi)) : 1.0;
                             prevPsi = psi;
                             if (! cross || marks.empty() || editV[(size_t) i] <= 0.0f || v.vwAt (s) <= 0.0) continue;
                             while (mi + 1 < marks.size() && std::abs (marks[mi + 1] - s) <= std::abs (marks[mi] - s)) ++mi;
                             while (mi > 0 && std::abs (marks[mi - 1] - s) < std::abs (marks[mi] - s)) --mi;
-                            const int m = marks[mi];
+                            const double m = marks[mi];
                             const double P = fs / v.f0At (m), Ps = fs / (v.f0At (s) * ratioV[(size_t) i]);
                             if (std::abs (m - s) > 1.5 * P) continue;
                             const double rf = rfV[(size_t) i];
                             const double half = std::max (P / rf, Ps);
-                            const int hi = (int) std::ceil (half);
-                            const bool exact = std::abs (rf - 1.0) < 1.0e-6;
-                            for (int u = -hi + 1; u < hi; ++u)
+                            const double cOut = (double) (i - 1) + frac;   // exact grain centre in the output
+                            const int lo = (int) std::ceil (cOut - half), hiI = (int) std::floor (cOut + half);
+                            for (int idx = lo; idx <= hiI; ++idx)
                             {
-                                const int idx = i + u;
                                 if (idx < 0 || idx >= len) continue;
+                                const double u = (double) idx - cOut;
                                 const float w = (float) (0.5 + 0.5 * std::cos (pi * u / half));
                                 if (w <= 0.0f) continue;
-                                acc[(size_t) idx] += w * (exact ? inAt (m + u) : inCubic (m + u * rf));
+                                acc[(size_t) idx] += w * inCubic (m + u * rf);
                                 ws[(size_t) idx] += w;
+                                ws2[(size_t) idx] += w * w;
                             }
                         }
                     }
@@ -1136,7 +1169,9 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                     std::vector<float> y ((size_t) len);
                     for (int i = 0; i < len; ++i)
                     {
-                        const float p = ws[(size_t) i] > 1.0e-3f ? acc[(size_t) i] / std::max (ws[(size_t) i], 0.5f) : 0.0f;
+                        const float p = ws[(size_t) i] <= 1.0e-3f ? 0.0f
+                                      : noiseLike ? acc[(size_t) i] / std::sqrt (std::max (ws2[(size_t) i], 0.25f))
+                                                  : acc[(size_t) i] / std::max (ws[(size_t) i], 0.5f);
                         y[(size_t) i] = base[(size_t) i] + gOut[(size_t) i] * (p - base[(size_t) i]);
                     }
                     return y;
@@ -1209,27 +1244,124 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                         y[(size_t) i] *= interp (gg, (double) i / step);
                 };
 
+                // The level follows the original in four bands (see below):
+                // a moved voice keeps its body, presence and air. Measured on real vocals, both
+                // engines otherwise lost about 1 dB above 2 kHz where the pitch moved (Melodyne: 0).
+                auto matchBands = [&] (std::vector<float>& y)
+                {
+                    auto lowpass = [&] (const std::vector<float>& in, double hz)
+                    {
+                        const int half = std::max (32, (int) std::lround (0.0026 * fs));   // ~125 taps at 48 kHz
+                        std::vector<float> h ((size_t) (2 * half + 1));
+                        double sum = 0.0;
+                        const double fc = hz / fs;
+                        for (int k = -half; k <= half; ++k)
+                        {
+                            const double sinc = k == 0 ? 2.0 * fc : std::sin (2.0 * pi * fc * k) / (pi * k);
+                            const double w = 0.42 + 0.5 * std::cos (pi * k / half) + 0.08 * std::cos (2.0 * pi * k / half);   // Blackman
+                            h[(size_t) (k + half)] = (float) (sinc * w);
+                            sum += sinc * w;
+                        }
+                        for (auto& c : h) c = (float) (c / sum);
+                        const int n = (int) in.size();
+                        std::vector<float> out ((size_t) n, 0.0f);
+                        parallelFor ((n + 255) / 256, [&] (int blk)
+                        {
+                            for (int i = blk * 256; i < std::min (n, blk * 256 + 256); ++i)
+                            {
+                                float acc = 0.0f;
+                                const int k0 = std::max (-half, -i), k1 = std::min (half, n - 1 - i);
+                                for (int k = k0; k <= k1; ++k) acc += h[(size_t) (k + half)] * in[(size_t) (i + k)];
+                                out[(size_t) i] = acc;
+                            }
+                        });
+                        return out;
+                    };
+                    // Bands: < 2 kHz (body), 2-6 kHz (presence), 6-11 kHz (air, harmonic), > 11 kHz
+                    // (air above the harmonic model: residual only).
+                    constexpr int NB = 4;
+                    const double edges[NB - 1] = { 2000.0, 6000.0, 11000.0 };
+                    auto split = [&] (const std::vector<float>& in)
+                    {
+                        std::vector<std::vector<float>> lp;
+                        for (double e : edges) lp.push_back (lowpass (in, std::min (e, 0.45 * fs)));
+                        std::vector<std::vector<float>> bandsOut ((size_t) NB, std::vector<float> (in.size()));
+                        for (size_t i = 0; i < in.size(); ++i)
+                        {
+                            bandsOut[0][i] = lp[0][i];
+                            for (int b = 1; b < NB - 1; ++b) bandsOut[(size_t) b][i] = lp[(size_t) b][i] - lp[(size_t) b - 1][i];
+                            bandsOut[NB - 1][i] = in[i] - lp[NB - 2][i];
+                        }
+                        return bandsOut;
+                    };
+                    const auto yb = split (y), xb = split (v.x);
+                    const int win = std::max (8, (int) (0.015 * fs));
+                    auto prefix = [] (const std::vector<float>& a)
+                    {
+                        std::vector<double> sq (a.size() + 1, 0.0);
+                        for (size_t i = 0; i < a.size(); ++i) sq[i + 1] = sq[i] + (double) a[i] * a[i];
+                        return sq;
+                    };
+                    auto rms = [] (const std::vector<double>& sq, long c, int w)
+                    {
+                        const long lo = std::max (0L, c - w), hi = std::min ((long) sq.size() - 1, c + w);
+                        return hi > lo ? std::sqrt ((sq[(size_t) hi] - sq[(size_t) lo]) / (double) (hi - lo)) : 0.0;
+                    };
+                    const int step = std::max (1, (int) (0.005 * fs));
+                    std::vector<std::vector<float>> gg ((size_t) NB);
+                    for (int b = 0; b < NB; ++b)
+                    {
+                        const auto sy = prefix (yb[(size_t) b]), sx = prefix (xb[(size_t) b]);
+                        for (int i = 0; i < len; i += step)
+                        {
+                            float val = 1.0f;
+                            if (editV[(size_t) i] > 0.0f)
+                            {
+                                const double ry = rms (sy, i, win), rx = rms (sx, std::lround (sPos[(size_t) i]) - v.s0, win);
+                                if (ry > 1.0e-7 && rx > 1.0e-7) val = (float) juce::jlimit (0.5, 2.0, rx / ry);
+                            }
+                            gg[(size_t) b].push_back (val);
+                        }
+                        gg[(size_t) b] = movingAverage (gg[(size_t) b], 11);   // ~50 ms
+                    }
+                    for (int i = 0; i < len; ++i)
+                    {
+                        const double q = (double) i / step;
+                        float out = 0.0f;
+                        for (int b = 0; b < NB; ++b) out += interp (gg[(size_t) b], q) * yb[(size_t) b][(size_t) i];
+                        y[(size_t) i] = out;
+                    }
+                };
+                juce::ignoreUnused (matchLoudness);
+
                 std::vector<float> y, gEdit;
                 if (options.engine == Engine::trueVoice)
                 {
                     y = psolaPath (v.x, gEdit);
-                    matchLoudness (y);
+                    matchBands (y);
                 }
                 else
                 {
                     std::vector<float> residual ((size_t) v.len);
                     for (int i = 0; i < v.len; ++i)
                         residual[(size_t) i] = v.x[(size_t) i] - v.harmonic[(size_t) i];
-                    const auto resMoved = psolaPath (residual, gEdit);
+                    const auto resMoved = psolaPath (residual, gEdit, true);
                     y = resMoved;
                     addShiftedHarmonics (y);
+                    if (options.engine == Engine::harmonyClean)
+                        matchBands (y);
 
                     if (options.engine == Engine::hybrid)
                     {
                         // Hybrid: the True Voice result (natural waveform), cleaned by keeping only its
                         // harmonics at the new pitch, plus the original breath / noise layer moved with it.
-                        std::vector<float> gT;
-                        const auto yT = psolaPath (v.x, gT);
+                        // The noise / breath layer comes from resMoved; feeding PSOLA the whole voice would let
+                        // its noise leak into the harmonic fit and count twice (rough), the harmonic part alone
+                        // over-cleans. Half the residual matched the singer's own HNR on real takes.
+                        std::vector<float> gT, hIn ((size_t) v.len);
+                        for (int i = 0; i < v.len; ++i)
+                            hIn[(size_t) i] = v.harmonic[(size_t) i] + 0.5f * (v.x[(size_t) i] - v.harmonic[(size_t) i]);
+                        const auto yT = psolaPath (hIn, gT);
                         std::vector<double> phaseOut ((size_t) len);
                         std::vector<float> f0Out ((size_t) len), vwOut ((size_t) len);
                         for (int i = 0; i < len; ++i)
@@ -1262,7 +1394,7 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                             const float e = gT[(size_t) i];
                             y[(size_t) i] += e * ((hT[(size_t) i] + resMoved[(size_t) i]) - y[(size_t) i]);
                         }
-                        matchLoudness (y);
+                        matchBands (y);
                     }
                 }
 
@@ -1280,7 +1412,15 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                             const double sp = sPos[(size_t) i];
                             const long si = std::lround (sp) - v.s0;
                             if (si < 0 || si >= v.len) continue;
-                            ox[(size_t) i] = std::abs (sp - std::round (sp)) < 1.0e-6 ? v.x[(size_t) si] : cubicAt (v.x, sp - v.s0);
+                            // Same phase offset as the baseline: a legato onset after a moved note is
+                            // spliced in without a comb-filtered seam.
+                            double tau = 0.0;
+                            if (Dv[(size_t) i] != 0.0 && v.vwAt (sp) > 0.0)
+                            {
+                                const double Dw = Dv[(size_t) i] - twoPi * std::round (Dv[(size_t) i] / twoPi);
+                                tau = Dw / twoPi * fs / std::max (40.0, v.f0At (sp));
+                            }
+                            ox[(size_t) i] = (tau == 0.0 && std::abs (sp - std::round (sp)) < 1.0e-6) ? v.x[(size_t) si] : cubicAt (v.x, sp + tau - v.s0);
                         }
                         for (int i = 0; i < len; ++i)
                         {

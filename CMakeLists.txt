@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 endif()
 
-project(MoonTune VERSION 0.3.5 LANGUAGES C CXX)
+project(MoonTune VERSION 0.3.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -173,6 +173,18 @@ if(MOONTUNE_BUILD_TESTS)
         JucePlugin_IsMidiEffect=0
         MOONTUNE_TEST_BUILD=1)
     add_test(NAME MoonTuneTests COMMAND MoonTuneTests)
+
+    # Research experiments (not shipped, not built by CI): EXP-001 F0 candidate study.
+    # Enable with -DMOONTUNE_BUILD_EXPERIMENTS=ON.
+    option(MOONTUNE_BUILD_EXPERIMENTS "Build research experiment tools" OFF)
+endif()
+if(MOONTUNE_BUILD_TESTS AND MOONTUNE_BUILD_EXPERIMENTS)
+    juce_add_console_app(MoonTuneExp001 PRODUCT_NAME "MoonTuneExp001")
+    target_sources(MoonTuneExp001 PRIVATE Tests/Experiments/Exp001PitchCandidates.cpp Source/Analysis/PitchDetector.cpp)
+    target_include_directories(MoonTuneExp001 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+    target_compile_definitions(MoonTuneExp001 PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(MoonTuneExp001 PRIVATE juce::juce_dsp juce::juce_audio_basics juce::juce_core
+        juce::juce_recommended_config_flags)
 endif()
 
 # The voice engines' inner loops are long float reductions: allow the compiler to reorder them

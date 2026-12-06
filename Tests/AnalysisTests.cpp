@@ -174,6 +174,33 @@ public:
                 expectWithinAbsoluteError (r.notes[1].startSeconds, 0.7, 0.03);
         }
 
+        beginTest ("Quiet hum in pauses (55 Hz) is not a note; a loud low sung note stays");
+        {
+            const double sr = 48000.0;
+            auto audio = renderMelody ({ { 0.1, 0.6, 64 }, { 1.0, 1.5, 67 }, { 1.9, 2.4, 65 }, { 2.8, 3.3, 64 } }, sr, 3.6);
+            double e = 0.0; int cnt = 0;
+            for (int i = (int) (0.2 * sr); i < (int) (0.5 * sr); ++i) { e += (double) audio[(size_t) i] * audio[(size_t) i]; ++cnt; }
+            const double amp = std::sqrt (e / cnt) * std::pow (10.0, -24.0 / 20.0) * std::sqrt (2.0) / 1.12;
+            for (const auto& [a, b] : std::vector<std::pair<double, double>> { { 0.65, 0.95 }, { 1.55, 1.85 }, { 2.45, 2.75 } })
+                for (int i = (int) (a * sr); i < (int) (b * sr); ++i)
+                {
+                    const double t = i / sr;
+                    audio[(size_t) i] += (float) (amp * (std::sin (2.0 * juce::MathConstants<double>::pi * 55.0 * t)
+                                                         + 0.5 * std::sin (2.0 * juce::MathConstants<double>::pi * 110.0 * t)));
+                }
+            const auto r = VocalAnalyzer::analyseBuffer (audio.data(), (int) audio.size(), sr);
+            expectEquals ((int) r.notes.size(), 4, "hum notes removed");
+            for (const auto& nt : r.notes)
+                expect (nt.pitch > 55.0f, "no note at the hum's pitch: " + juce::String (nt.pitch));
+
+            // A loud low note (an octave and a half below the rest) is sung, not background.
+            auto audio2 = renderMelody ({ { 0.1, 0.8, 60 }, { 1.0, 1.7, 62 }, { 1.9, 2.6, 60 }, { 2.8, 3.1, 43 } }, sr, 3.3);
+            const auto r2 = VocalAnalyzer::analyseBuffer (audio2.data(), (int) audio2.size(), sr);
+            bool low = false;
+            for (const auto& nt : r2.notes) low = low || std::abs (nt.pitch - 43.0f) < 1.0f;
+            expect (low, "loud low note kept");
+        }
+
         beginTest ("Breath between phrases is noise, not a note");
         {
             const double sr = 48000.0;

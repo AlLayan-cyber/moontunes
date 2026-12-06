@@ -47,7 +47,7 @@ struct NoiseRegion
 
 struct AnalysisResult
 {
-    static constexpr int analyzerVersion = 4;   // bump when results change
+    static constexpr int analyzerVersion = 5;   // bump when results change
 
     double hopSeconds = 0.005;
     std::vector<AnalysisFrame> frames;          // frame i is centred at i * hopSeconds

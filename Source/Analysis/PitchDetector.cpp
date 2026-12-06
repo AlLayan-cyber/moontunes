@@ -12,11 +12,9 @@ static double midiToHzD (double m) { return 440.0 * std::pow (2.0, (m - 69.0) / 
 namespace
 {
     constexpr float candidateThreshold = 0.5f;   // CMNDF dips above this are not period candidates
-    constexpr int maxCandidates = 5;
     constexpr float unvoicedCost = 0.40f;        // cost of declaring an audible frame unvoiced
     constexpr float voicingSwitchCost = 0.20f;
     constexpr float semitoneJumpCost = 0.035f;   // per semitone between consecutive frames
-    constexpr float longerLagBias = 0.15f;       // per octave below the frame's highest candidate
 
     struct Candidate { float pitch; float cmndf; float lag; };
 
@@ -81,18 +79,23 @@ std::vector<float> PitchDetector::decimate (const float* x, int n, int factor)
         const int centre = m * factor;
         const int k0 = juce::jmax (0, half - centre);
         const int k1 = juce::jmin (taps, n - centre + half);
+        // Index from the start of x: forming a pointer before x (x + centre - half near the
+        // start) is undefined behaviour in C++ even when only valid elements are read.
+        const int first = centre - half;
         float acc = 0.0f;
-        const float* src = x + centre - half;
         for (int k = k0; k < k1; ++k)
-            acc += h[(size_t) k] * src[k];
+            acc += h[(size_t) k] * x[first + k];
         y[(size_t) m] = acc;
     }
     return y;
 }
 
 void PitchDetector::analyse (const float* samples, int numSamples, double sampleRate, double startSeconds,
-                             const Settings& settings, std::vector<AnalysisFrame>& frames, float silenceGateDb)
+                             const Settings& settings, std::vector<AnalysisFrame>& frames, float silenceGateDb,
+                             PitchDetectorDiagnostics* diagnostics)
 {
+    const float longerLagBias = settings.longerLagBias;
+    const int maxCandidates = juce::jmax (1, settings.maxCandidates);
     if (numSamples <= 0 || frames.empty())
         return;
 
@@ -126,6 +129,7 @@ void PitchDetector::analyse (const float* samples, int numSamples, double sample
     const int count = lastFrame - firstFrame + 1;
     std::vector<std::vector<Candidate>> cands ((size_t) count);
     std::vector<bool> audible ((size_t) count, false);
+    std::vector<int> dropped ((size_t) count, 0);
 
     for (int fi = 0; fi < count; ++fi)
     {
@@ -202,7 +206,10 @@ void PitchDetector::analyse (const float* samples, int numSamples, double sample
         // Keep the shortest-lag candidates: for a periodic voice every multiple of the true
         // period is also a deep dip, so keeping only the deepest ones can drop the true period.
         if ((int) list.size() > maxCandidates)
-            list.resize (maxCandidates);   // list is already ordered by lag
+        {
+            dropped[(size_t) fi] = (int) list.size() - maxCandidates;
+            list.resize ((size_t) maxCandidates);   // list is already ordered by lag
+        }
     }
 
     // --- Viterbi over candidates + unvoiced state -----------------------------------
@@ -269,6 +276,22 @@ void PitchDetector::analyse (const float* samples, int numSamples, double sample
         path[(size_t) count - 1] = (int) (std::min_element (last.begin(), last.end()) - last.begin());
         for (int fi = count - 1; fi > 0; --fi)
             path[(size_t) fi - 1] = back[(size_t) fi][(size_t) path[(size_t) fi]];
+    }
+
+    if (diagnostics != nullptr)
+    {
+        diagnostics->frames.resize ((size_t) count);
+        for (int fi = 0; fi < count; ++fi)
+        {
+            auto& df = diagnostics->frames[(size_t) fi];
+            df.frameIndex = firstFrame + fi;
+            df.audible = audible[(size_t) fi];
+            df.candidates.clear();
+            for (const auto& c : cands[(size_t) fi])
+                df.candidates.push_back ({ c.pitch, c.cmndf, c.lag });
+            df.droppedCandidates = dropped[(size_t) fi];
+            df.chosen = path[(size_t) fi] < (int) cands[(size_t) fi].size() ? path[(size_t) fi] : -1;
+        }
     }
 
     for (int fi = 0; fi < count; ++fi)

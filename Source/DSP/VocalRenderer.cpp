@@ -1094,13 +1094,23 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                         const double sc = sPos[(size_t) ci] + (c - ci);
                         const long S = std::lround (sc);
                         const double rfU = options.protectConsonants ? 1.0 : (double) ratioV[(size_t) ci];
-                        const bool exact = std::abs (rfU - 1.0) < 1.0e-6;
+                        // Follow the PSOLA phase offset: after a moved note the PSOLA voice is the original
+                        // shifted by D / (2 pi f0) (a fraction of a period). Where PSOLA hands back to this
+                        // baseline for a moment (a missed period mark, a voicing dip) an unshifted baseline
+                        // summed with the shifted voice comb-filtered it: a short dull "prrr" crunch.
+                        double tau = 0.0;
+                        if (Dv[(size_t) ci] != 0.0 && v.vwAt (sc) > 0.0)
+                        {
+                            const double Dw = Dv[(size_t) ci] - twoPi * std::round (Dv[(size_t) ci] / twoPi);
+                            tau = Dw / twoPi * fs / std::max (40.0, v.f0At (sc));
+                        }
+                        const bool exact = std::abs (rfU - 1.0) < 1.0e-6 && tau == 0.0;
                         for (int u = -H + 1; u < H; ++u)
                         {
                             const int idx = c + u;
                             if (idx < 0 || idx >= len) continue;
                             const float w = (float) (0.5 + 0.5 * std::cos (pi * u / H));
-                            base[(size_t) idx] += w * (exact ? inAt (S + u) : inCubic ((double) S + u * rfU));
+                            base[(size_t) idx] += w * (exact ? inAt (S + u) : inCubic (sc + tau + u * rfU));
                         }
                     }
 
@@ -1402,7 +1412,15 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                             const double sp = sPos[(size_t) i];
                             const long si = std::lround (sp) - v.s0;
                             if (si < 0 || si >= v.len) continue;
-                            ox[(size_t) i] = std::abs (sp - std::round (sp)) < 1.0e-6 ? v.x[(size_t) si] : cubicAt (v.x, sp - v.s0);
+                            // Same phase offset as the baseline: a legato onset after a moved note is
+                            // spliced in without a comb-filtered seam.
+                            double tau = 0.0;
+                            if (Dv[(size_t) i] != 0.0 && v.vwAt (sp) > 0.0)
+                            {
+                                const double Dw = Dv[(size_t) i] - twoPi * std::round (Dv[(size_t) i] / twoPi);
+                                tau = Dw / twoPi * fs / std::max (40.0, v.f0At (sp));
+                            }
+                            ox[(size_t) i] = (tau == 0.0 && std::abs (sp - std::round (sp)) < 1.0e-6) ? v.x[(size_t) si] : cubicAt (v.x, sp + tau - v.s0);
                         }
                         for (int i = 0; i < len; ++i)
                         {

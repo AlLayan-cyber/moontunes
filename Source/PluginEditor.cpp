@@ -313,7 +313,11 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
     // pixels underneath (on macOS a transparent plug-in view could leave text behind on close).
     setOpaque (true);
 
+    addAndMakeVisible (keepAlive);
+    keepAlive.setBounds (0, 0, 1, 1);
+
     hadNotes = processor.getNoteModel().size() > 0;
+    seenNoteVersion = (juce::uint32) -1;   // first tick: refresh the notes and check they are in view
     timerCallback();
     startTimerHz (30);
 }
@@ -521,6 +525,9 @@ void MoonTuneAudioProcessorEditor::updateReference()
 
 void MoonTuneAudioProcessorEditor::timerCallback()
 {
+   #if JUCE_MAC
+    keepAlive.repaint();
+   #endif
     updateReference();
     auto& model = processor.getNoteModel();
     auto& analysis = processor.getAnalysis();
@@ -536,8 +543,11 @@ void MoonTuneAudioProcessorEditor::timerCallback()
         if (! processor.getHistory().isInGesture())
             inspector.refresh();
         const bool hasNotes = model.size() > 0;
-        if (hasNotes && ! hadNotes)
+        // First notes (ARA import, first analysis), or the window opened on a view where none of the
+        // notes are (a stored view from before the import): show them.
+        if (hasNotes && (! hadNotes || ! notesShownOnce) && ! grid.anyNoteVisible())
             grid.fitToNotes();
+        if (hasNotes) notesShownOnce = true;
         hadNotes = hasNotes;
     }
 

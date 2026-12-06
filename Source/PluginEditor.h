@@ -23,6 +23,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    // Embedded into (or moved between) host windows: paint everything once, the host may show stale pixels.
+    void parentHierarchyChanged() override { repaint(); }
 
     static constexpr int defaultWidth = 1280, defaultHeight = 760;
     static constexpr int minWidth = 1200, minHeight = 560, maxWidth = 3840, maxHeight = 2160;
@@ -55,6 +57,16 @@ private:
 
     MoonTuneAudioProcessor& processor;
     MoonLookAndFeel lookAndFeel;
+
+    // Logic Pro on recent macOS can stop delivering mouse clicks to a plug-in view after the window
+    // is moved, until the view paints again (seen even with Apple's own AUs; JUCE forum "macOS Tahoe /
+    // Logic X: Mouse not respond after moving Window"). A one-pixel transparent component repainted
+    // on every UI tick keeps the view painting, so clicks keep arriving.
+    struct KeepAlive final : juce::Component
+    {
+        KeepAlive() { setInterceptsMouseClicks (false, false); setOpaque (false); }
+        void paint (juce::Graphics& g) override { g.setColour (juce::Colours::transparentBlack); g.fillRect (0, 0, 1, 1); }
+    } keepAlive;
 
     juce::TextButton recButton { "REC" }, clearButton { "CLEAR" }, undoButton { "UNDO" }, redoButton { "REDO" },
                      keyButton { "ANALYZE KEY" }, correctButton { "CORRECT PITCH" };
@@ -115,7 +127,7 @@ private:
     juce::AudioProcessorValueTreeState::SliderAttachment outputGainAttachment;
 
     juce::uint32 seenNoteVersion = 0, seenResultVersion = 0;
-    bool hadNotes = false;
+    bool hadNotes = false, notesShownOnce = false;
     juce::String shownAraDiag;
 
     static constexpr int headerHeight = 48;

@@ -125,6 +125,7 @@ public:
     void setLocator (double seconds);                                      // play-from marker in the ruler
     std::function<void()> onUserNavigated;                                 // user scrolled / zoomed
     void fitToNotes();     // scroll/zoom so all notes are visible
+    bool anyNoteVisible(); // at least one note is inside the visible grid
 
     // Selection
     const std::set<juce::int64>& getSelection() const noexcept { return selection; }

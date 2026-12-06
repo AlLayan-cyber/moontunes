@@ -19,11 +19,21 @@ void OverviewBar::update (const std::vector<Note>& notes, double totalSeconds, d
     }
     const double t = std::max ({ 1.0, totalSeconds, viewEnd });
     bool changed = m.size() != marks.size() || std::abs (t - total) > 1.0e-6 || std::abs (viewStart - v0) > 1.0e-6
-                || std::abs (viewEnd - v1) > 1.0e-6 || playheadVisible != playVisible || std::abs (playhead - play) > 1.0e-3;
+                || std::abs (viewEnd - v1) > 1.0e-6 || playheadVisible != playVisible;
     for (size_t i = 0; ! changed && i < m.size(); ++i)
         changed = std::abs (m[i].start - marks[i].start) > 1.0e-6 || std::abs (m[i].pitch - marks[i].pitch) > 1.0e-4f;
     if (! changed)
+    {
+        // Only the playhead moved: repaint its old and new pixel column, not the whole bar.
+        const int x0 = (int) secondsToX (play), x1 = (int) secondsToX (playhead);
+        play = playhead;
+        if (x0 != x1 && playVisible)
+        {
+            repaint (x0 - 1, 0, 3, getHeight());
+            repaint (x1 - 1, 0, 3, getHeight());
+        }
         return;
+    }
     marks = std::move (m);
     total = t; v0 = viewStart; v1 = viewEnd; play = playhead; playVisible = playheadVisible;
     lo = marks.empty() ? 48.0f : l - 2.0f;

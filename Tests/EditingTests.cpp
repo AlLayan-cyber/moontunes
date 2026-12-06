@@ -651,6 +651,29 @@ public:
             }
             grid.setTool (NoteGridView::Tool::edit);
 
+            // A click on empty grid puts the cursor there (edit tool, and from another tool, which
+            // also returns to Edit); a lasso drag does not.
+            {
+                double located = -1.0;
+                grid.onLocate = [&] (double t) { located = t; };
+                const juce::Point<float> empty ((float) grid.secondsToX (3.0), grid.pitchToY (50.0f));
+                grid.mouseDown (mouse (grid, empty, empty));
+                grid.mouseUp (mouse (grid, empty, empty));
+                expectWithinAbsoluteError (located, 3.0, 0.01);
+                located = -1.0;
+                grid.mouseDown (mouse (grid, empty, empty));
+                grid.mouseDrag (mouse (grid, empty.translated (60.0f, 30.0f), empty));
+                grid.mouseUp (mouse (grid, empty.translated (60.0f, 30.0f), empty));
+                expectEquals (located, -1.0, "lasso does not move the cursor");
+                grid.setTool (NoteGridView::Tool::gain);
+                const juce::Point<float> empty2 ((float) grid.secondsToX (2.5), grid.pitchToY (50.0f));
+                grid.mouseDown (mouse (grid, empty2, empty2));
+                grid.mouseUp (mouse (grid, empty2, empty2));
+                expectWithinAbsoluteError (located, 2.5, 0.01);
+                expect (grid.getTool() == NoteGridView::Tool::edit, "back to Edit");
+                grid.onLocate = nullptr;
+            }
+
             // Custom scale: A minor + G#.
             const auto aMinor = KeyScale (9, ScaleType::NaturalMinor);
             expect (! aMinor.containsPitchClass (8));

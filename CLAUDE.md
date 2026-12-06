@@ -95,6 +95,17 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
 - Инструменты: `Tests/Experiments/` (EXP-001, опция MOONTUNE_BUILD_EXPERIMENTS), RealFileCheck: `MOONTUNE_REAL_DUMP`,
   `MOONTUNE_REAL_TARGET`.
 
+## Ветка wip/ui-fixes (после 0.3.6, не собрана — ждёт «собирай» → 0.3.7)
+- Интерфейс: во время воспроизведения сетка больше не перерисовывается целиком (ppqAtZero дрожал → полная
+  перерисовка 30 раз/с; было 90 экранов за 3 с, стало 1.56); обзорная полоса — только полоска курсора;
+  macOS: `JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1` (с macOS 14 любая перерисовка = всё окно);
+  keepAlive-пиксель (обход бага Logic/Tahoe с кликами после перетаскивания окна); при первом открытии ARA
+  вид подгоняется под ноты, если ни одна не видна; клик по пустой сетке ставит курсор. Пользователь: Sequoia 15.
+- Developer check `Tests/UiPerfCheck.cpp` (`MOONTUNE_UI_WAV`): время перерисовки и счёт запросов перерисовки.
+- Финализационный аудит (от ChatGPT): установщики брали версию 0.3.1 → теперь из CMakeLists (CI сверяет
+  версию AU/VST3); убраны все `continue-on-error`; релиз только из main и только после windows+macos+ara-check.
+- Не решено: «ноты на октаву выше» — на имеющихся дублях не воспроизводится, нужен файл и время от пользователя.
+
 ## Fender «Edit with» (не решено)
 Лог 0.3.4 на Windows: ARA в Fender работает полностью через инсерт (все роли, регион, доступ к аудио,
 хост спрашивает ноты). В «Edit with» MoonTune всё равно нет, хотя в Plugins-en.settings записан как

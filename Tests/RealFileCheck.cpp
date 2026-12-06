@@ -1,3 +1,4 @@
+#include <limits>
 // Developer check (not part of the normal run): renders a real recording with given pitch edits
 // through both engines. Enabled with MOONTUNE_REAL_WAV=<mono wav> MOONTUNE_REAL_EDITS=<"t cents" per line>
 // MOONTUNE_REAL_OUT=<output prefix>. Each analysed note gets the median edit over its length.
@@ -34,6 +35,31 @@ public:
         TakeAudio take (sr);
         take.write (0, buf.getReadPointer (0), buf.getNumSamples());
         const auto analysis = VocalAnalyzer::analyse (take);
+
+        // Analysis dump (MOONTUNE_REAL_DUMP=<prefix>): <prefix>_frames.csv, _notes.csv, _noise.csv.
+        if (const char* dump = std::getenv ("MOONTUNE_REAL_DUMP"))
+        {
+            juce::String fr ("t,pitch,confidence,level_db,cls,hf,midhf\n");
+            for (size_t i = 0; i < analysis.frames.size(); ++i)
+            {
+                const auto& f = analysis.frames[i];
+                fr << juce::String ((double) i * analysis.hopSeconds, 4) << ',' << (std::isfinite (f.pitch) ? juce::String (f.pitch, 4) : juce::String ("nan"))
+                   << ',' << juce::String (f.confidence, 3) << ',' << juce::String (f.levelDb, 2) << ',' << (int) f.cls
+                   << ',' << juce::String (f.hfRatio, 3) << ',' << juce::String (f.midHfRatio, 3) << '\n';
+            }
+            juce::File (juce::String (dump) + "_frames.csv").replaceWithText (fr);
+            juce::String nt ("start,end,pitch,confidence,reliable,vibrato,vib_rate,vib_extent\n");
+            for (const auto& n : analysis.notes)
+                nt << juce::String (n.startSeconds, 4) << ',' << juce::String (n.endSeconds, 4) << ',' << juce::String (n.pitch, 4) << ','
+                   << juce::String (n.confidence, 3) << ',' << (int) n.reliable << ',' << (int) n.hasVibrato << ','
+                   << juce::String (n.vibratoRateHz, 2) << ',' << juce::String (n.vibratoExtentCents, 1) << '\n';
+            juce::File (juce::String (dump) + "_notes.csv").replaceWithText (nt);
+            juce::String nz ("start,end,kind\n");
+            for (const auto& z : analysis.noise)
+                nz << juce::String (z.startSeconds, 4) << ',' << juce::String (z.endSeconds, 4) << ',' << z.kind << '\n';
+            juce::File (juce::String (dump) + "_noise.csv").replaceWithText (nz);
+            logMessage ("  analysis dumped to " + juce::String (dump) + "_*.csv (" + juce::String ((int) analysis.notes.size()) + " notes)");
+        }
 
         // Held-note demo (MOONTUNE_HOLD_OUT=<wav>): the three longest notes, each held 2.5 s the way
         // the audition holds them (onset once, then the frozen moment through the same HeldTone).
@@ -115,6 +141,45 @@ public:
                     n.drawnCents[i] = 100.0f * (float) i / (float) (frames - 1) - 50.0f;
                 logMessage (juce::String::formatted ("  pencil line on note %.3f-%.3f", n.startSeconds, n.endSeconds));
             }
+        }
+
+        // Target pitch curve (MOONTUNE_REAL_TARGET=<frames.csv from MOONTUNE_REAL_DUMP of another
+        // render, e.g. the same take corrected in Melodyne>): every note follows that curve exactly
+        // through the pencil layer, so two engines can be compared on the same correction.
+        if (const char* target = std::getenv ("MOONTUNE_REAL_TARGET"))
+        {
+            std::vector<double> tp;   // MIDI per analysis hop, NaN where unvoiced
+            auto lines = juce::StringArray::fromLines (juce::File (target).loadFileAsString());
+            for (int li = 1; li < lines.size(); ++li)
+            {
+                auto parts = juce::StringArray::fromTokens (lines[li], ",", "");
+                if (parts.size() < 5) continue;
+                const bool voiced = parts[4].getIntValue() == 2 && parts[1] != "nan";
+                tp.push_back (voiced ? parts[1].getDoubleValue() : std::numeric_limits<double>::quiet_NaN());
+            }
+            int drawnNotes = 0;
+            for (auto& n : notes)
+            {
+                n.pitchShiftCents = 0.0f;
+                const auto frames = (size_t) std::ceil (n.duration() / Note::drawHop) + 1;
+                n.drawnCents.assign (frames, std::numeric_limits<float>::quiet_NaN());
+                bool any = false;
+                for (size_t i = 0; i < frames; ++i)
+                {
+                    const double t = n.startSeconds + (double) i * Note::drawHop;
+                    const double pos = t / analysis.hopSeconds;
+                    const auto k = (size_t) std::floor (pos);
+                    if (k + 1 >= tp.size()) break;
+                    const double a = tp[k], b = tp[k + 1];
+                    if (! std::isfinite (a) || ! std::isfinite (b)) continue;
+                    const double tgt = a + (b - a) * (pos - (double) k);
+                    n.drawnCents[i] = (float) (100.0 * (tgt - n.detectedPitch));
+                    any = true;
+                }
+                if (! any) n.drawnCents.clear(); else ++drawnNotes;
+                NoteModel::clampEdits (n);
+            }
+            logMessage ("  target curve applied to " + juce::String (drawnNotes) + " notes");
         }
 
         for (const auto& nz : analysis.noise)

@@ -35,7 +35,6 @@ jobs:
           path: build/MoonTune_artefacts/Release/VST3/MoonTune.vst3
 
       - name: Installer (Inno Setup)
-        continue-on-error: true
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -43,7 +42,6 @@ jobs:
           & $iscc "/DAppVersion=$env:MOONTUNE_VERSION" "/DSourceDir=$PWD\build\MoonTune_artefacts\Release\VST3" /O"$PWD\dist" Installer\Windows\MoonTune.iss
 
       - name: Upload Windows installer
-        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
           name: MoonTune-Windows-Setup
@@ -131,7 +129,6 @@ jobs:
           path: dist/MoonTune-macOS-plugins.zip
 
       - name: Installer (.pkg) in a disk image (.dmg)
-        continue-on-error: true
         run: |
           set -e
           R=build/MoonTune_artefacts/Release
@@ -150,18 +147,15 @@ jobs:
           hdiutil create -volname "MoonTune" -srcfolder dist/dmg -ov -format UDZO dist/MoonTune-macOS.dmg
 
       - name: Upload macOS installer (.dmg)
-        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
           name: MoonTune-macOS-Installer
           path: dist/MoonTune-macOS.dmg
 
       - name: Unit tests
-        continue-on-error: true
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: auval (Audio Unit validation)
-        continue-on-error: true
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R build/MoonTune_artefacts/Release/AU/MoonTune.component ~/Library/Audio/Plug-Ins/Components/
@@ -172,7 +166,6 @@ jobs:
           grep -q "AU VALIDATION SUCCEEDED" auval.txt
 
       - name: pluginval (strictness 10, VST3)
-        continue-on-error: true
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -o -q pluginval.zip -d pluginval
@@ -180,6 +173,16 @@ jobs:
             "build/MoonTune_artefacts/Release/VST3/MoonTune.vst3" 2>&1 | tee pluginval.txt
           ! grep -q '!!!' pluginval.txt
           grep -qx 'SUCCESS' pluginval.txt
+
+      - name: Upload auval / pluginval logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: validation-logs-macos
+          path: |
+            auval.txt
+            pluginval.txt
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
   # ARA 2 compliance: Celemony's ARA test host runs its whole test suite against the plug-in
@@ -218,10 +221,21 @@ jobs:
           if grep -qiE "ARA_ASSERT|violation" ara.txt; then echo "ARA API violations found"; exit 1; fi
           echo "ARA test host: no API violations"
 
+      - name: Upload ARA test host report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ara-test-host-report
+          path: ara.txt
+          if-no-files-found: ignore
+
   # ---------------------------------------------------------------------------
   # Installers on the repository's Releases page (one stable place to download them).
+  # Only from main, and only when every check passed (tests, auval, pluginval, ARA test host):
+  # a failed check stops the publication.
   release:
-    needs: [windows, macos]
+    needs: [windows, macos, ara-check]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -229,6 +243,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: art
+          pattern: MoonTune-*
       - name: Publish "latest" release
         env:
           GH_TOKEN: ${{ github.token }}

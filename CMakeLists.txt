@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 endif()
 
-project(MoonTune VERSION 0.3.8 LANGUAGES C CXX)
+project(MoonTune VERSION 0.3.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,9 +14,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(MOONTUNE_BUILD_TESTS "Build MoonTune unit tests" ON)
 option(MOONTUNE_ARA "Build the plugin as an ARA 2 extension" ON)
-set(MOONTUNE_JUCE_PATH "" CACHE PATH "Path to a local JUCE checkout (empty = download JUCE 8.0.10)")
+set(MOONTUNE_JUCE_PATH "" CACHE PATH "Path to a local JUCE checkout (empty = download JUCE 8.0.15)")
 set(MOONTUNE_WEBSITE "https://www.moonmusiclabel.com" CACHE STRING "Company web site shown by hosts (ARA requires one)")
-set(MOONTUNE_ARA_SDK_PATH "" CACHE PATH "Path to a local Celemony ARA_SDK checkout (empty = download ARA SDK 2.2.0)")
+set(MOONTUNE_ARA_SDK_PATH "" CACHE PATH "Path to a local Celemony ARA_SDK checkout (empty = download ARA SDK 2.3.0)")
 
 # Static MSVC runtime: the VST3 does not depend on the VC++ redistributable on the user's machine.
 if(MSVC)
@@ -32,7 +32,7 @@ else()
     include(FetchContent)
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-        GIT_TAG        8.0.10
+        GIT_TAG        8.0.15
         GIT_SHALLOW    ON)
     FetchContent_MakeAvailable(JUCE)
 endif()
@@ -45,7 +45,7 @@ if(MOONTUNE_ARA)
         include(FetchContent)
         FetchContent_Declare(ARA_SDK
             GIT_REPOSITORY https://github.com/Celemony/ARA_SDK.git
-            GIT_TAG        releases/2.2.0
+            GIT_TAG        releases/2.3.0
             GIT_SHALLOW    ON
             GIT_SUBMODULES ARA_API ARA_Library)
         FetchContent_MakeAvailable(ARA_SDK)

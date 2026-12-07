@@ -213,7 +213,7 @@ jobs:
       - name: Build Celemony ARA test host
         run: |
           # Full ARA SDK with its examples (the build only fetched ARA_API and ARA_Library).
-          git clone --depth 1 --branch releases/2.2.0 --recurse-submodules --shallow-submodules https://github.com/Celemony/ARA_SDK.git ara-sdk-full
+          git clone --depth 1 --branch releases/2.3.0 --recurse-submodules --shallow-submodules https://github.com/Celemony/ARA_SDK.git ara-sdk-full
           SDK=ara-sdk-full
           cmake -P $SDK/install_vst3sdk.cmake
           CXXFLAGS="-include limits -include cstdint -include cstring" \

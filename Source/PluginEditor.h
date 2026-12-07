@@ -69,7 +69,7 @@ private:
         void paint (juce::Graphics& g) override { g.setColour (juce::Colours::transparentBlack); g.fillRect (0, 0, 1, 1); }
     } keepAlive;
 
-    // Windows: JUCE 8.0.10 turns repaint() requests into WM_PAINT only from its vblank thread. In a
+    // Windows: JUCE 8 (8.0.10 - 8.0.15) turns repaint() requests into WM_PAINT only from its vblank thread. In a
     // host's plug-in window (Fender Studio Pro) those vblank callbacks do not arrive, so clicks were
     // handled (the host saw the parameter change) but the window kept showing the old picture until
     // the next mouse event or until it was minimised. This pump hands pending repaints to Windows

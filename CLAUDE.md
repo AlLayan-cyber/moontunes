@@ -19,7 +19,7 @@
   «Read and write», иначе релиз не создастся.
 
 ## Как работаем дальше
-Рабочая ветка — `main` (выпущена 0.3.8). Новые правки до «собирай» держи в отдельной ветке `wip/...`
+Рабочая ветка — `main` (выпущена 0.3.9). Новые правки до «собирай» держи в отдельной ветке `wip/...`
 и пушь с `[skip ci]`; по «собирай» — влить в `main`, поднять `VERSION` в CMakeLists.txt, push в `main`
 → CI соберёт и выложит установщики в Releases `latest`.
 
@@ -36,7 +36,7 @@
 
 ## Продукт
 MoonTune — редактор вокала в духе Melodyne. VST3 (Windows, macOS), AU (macOS), **ARA 2**.
-C++20, JUCE 8.0.10, CMake, ARA SDK 2.2.0 (FetchContent). Версия сейчас **0.3.8**.
+C++20, JUCE 8.0.15, CMake, ARA SDK 2.3.0 (FetchContent). Версия сейчас **0.3.9**.
 Коды AU: тип `aufx`, subtype `MnTn`, manufacturer `MnML`. Bundle id `com.moonmusiclabel.moontune`.
 
 ## Сборка и релизы
@@ -127,7 +127,7 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
 - CI: macOS на `macos-15-intel` (arm64-раннеры GitHub были без мощностей); на Mac однажды был SegFault в тестах
   (не повторился) — при падении CI запускает тесты под lldb и печатает стек.
 
-## В работе (ветка wip/buttons, ждёт «собирай» → 0.3.9)
+## Что вошло в 0.3.9 (в Fender проверить после установки)
 - Проверено Claude в Fender на 0.3.8: окно плагина не перерисовывается после кликов (клики доходят: хост меняет
   параметр Engine, курсор Fender переставляется кликом по сетке — в логе «host transport control yes»).
   Причина: в JUCE 8.0.10 и GDI, и Direct2D превращают repaint() в WM_PAINT только по vblank-потоку, а в окне
@@ -135,6 +135,8 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
   `peer->performAnyPendingRepaintsNow()`).
 - Кнопки движка подсвечивали прежний движок: `updateEngineButtons` читал значение из процессора раньше, чем оно
   обновилось; теперь берёт значение из колбэка ParameterAttachment.
+- JUCE 8.0.10 → 8.0.15 (исправления отрисовки и масштабирования на Windows), ARA SDK 2.2.0 → 2.3.0 (нужен JUCE 8.0.15).
+  Путь отрисовки в 8.0.15 тот же (по vblank), поэтому RepaintPump нужен и там. Локально: 1354 теста, ARATestHost 2.3.0 без нарушений.
 
 ## Fender «Edit with» (не решено)
 Лог 0.3.4 на Windows: ARA в Fender работает полностью через инсерт (все роли, регион, доступ к аудио,

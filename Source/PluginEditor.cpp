@@ -157,9 +157,9 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
         auto* engineParam = p.getParameterState().getParameter (ParamIDs::engine.getParamID());
         engineAttachment = std::make_unique<juce::ParameterAttachment> (*engineParam, [this] (float v) { updateEngineButtons (juce::roundToInt (v)); });
         engineAttachment->sendInitialUpdate();
-        cleanButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (0.0f); };
-        trueVoiceButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (1.0f); };
-        hybridButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (2.0f); };
+        cleanButton.onClick = [this] { UiLog::write ("engine button clicked: HARMONY CLEAN"); engineAttachment->setValueAsCompleteGesture (0.0f); };
+        trueVoiceButton.onClick = [this] { UiLog::write ("engine button clicked: TRUE VOICE"); engineAttachment->setValueAsCompleteGesture (1.0f); };
+        hybridButton.onClick = [this] { UiLog::write ("engine button clicked: HYBRID"); engineAttachment->setValueAsCompleteGesture (2.0f); };
     }
 
     // Reference: the notes of MoonTune on another track, shown behind this track's notes.
@@ -220,12 +220,12 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
     editToolButton.setTooltip ("Edit tool (E): drag notes for pitch and time, edges for length, handles for vibrato / drift");
     splitToolButton.setTooltip ("Scissors (S): click a note where it should be cut in two");
     gainToolButton.setTooltip ("Gain tool (G): drag a note up / down to make it louder / quieter (Ctrl: fine)");
-    editToolButton.onClick = [this] { setTool (NoteGridView::Tool::edit); };
-    splitToolButton.onClick = [this] { setTool (NoteGridView::Tool::split); };
-    gainToolButton.onClick = [this] { setTool (NoteGridView::Tool::gain); };
+    editToolButton.onClick = [this] { UiLog::write ("tool button clicked: EDIT"); setTool (NoteGridView::Tool::edit); };
+    splitToolButton.onClick = [this] { UiLog::write ("tool button clicked: SPLIT"); setTool (NoteGridView::Tool::split); };
+    gainToolButton.onClick = [this] { UiLog::write ("tool button clicked: GAIN"); setTool (NoteGridView::Tool::gain); };
     pencilToolButton.setTooltip ("Pencil (P): draw the pitch curve over the notes, like Auto-Tune's graph mode. "
                                  "Ctrl/Cmd+drag erases. Right-click an empty spot for all tools.");
-    pencilToolButton.onClick = [this] { setTool (NoteGridView::Tool::pencil); };
+    pencilToolButton.onClick = [this] { UiLog::write ("tool button clicked: PENCIL"); setTool (NoteGridView::Tool::pencil); };
     editToolButton.setToggleState (true, juce::dontSendNotification);
     grid.onToolChanged = [this] (NoteGridView::Tool t) { setTool (t); };
     grid.onBreathModeChanged = [this] (bool on)
@@ -418,6 +418,9 @@ void MoonTuneAudioProcessorEditor::togglePlay()
 
 void MoonTuneAudioProcessorEditor::setTool (NoteGridView::Tool t)
 {
+    static const char* const names[] = { "EDIT", "SPLIT", "GAIN", "PENCIL" };
+    const auto ti = (int) t;
+    UiLog::write (juce::String ("tool now ") + (ti >= 0 && ti < 4 ? names[ti] : "?"));
     grid.setTool (t);
     editToolButton.setToggleState (t == NoteGridView::Tool::edit, juce::dontSendNotification);
     splitToolButton.setToggleState (t == NoteGridView::Tool::split, juce::dontSendNotification);

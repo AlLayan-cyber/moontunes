@@ -5,6 +5,7 @@
 #include "PluginProcessor.h"
 #include "UI/MoonLookAndFeel.h"
 #include "UI/NoteGridView.h"
+#include "UI/UiLog.h"
 #include "UI/NoteInspector.h"
 #include "UI/LevelMeter.h"
 #include "UI/ScaleToolbar.h"
@@ -84,6 +85,8 @@ private:
                 peer->performAnyPendingRepaintsNow();
         }
     } repaintPump { *this };
+
+    UiEventLogger uiLogger { *this };   // MoonTune-UI.log: clicks and focus (see UiLog.h)
 
     juce::TextButton recButton { "REC" }, clearButton { "CLEAR" }, undoButton { "UNDO" }, redoButton { "REDO" },
                      keyButton { "ANALYZE KEY" }, correctButton { "CORRECT PITCH" };

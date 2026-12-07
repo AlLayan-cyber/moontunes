@@ -82,7 +82,8 @@ set(MOONTUNE_CORE_SOURCES
     Source/UI/CorrectPitchPanel.cpp
     Source/UI/NoteGridView.cpp
     Source/UI/OverviewBar.cpp
-    Source/UI/LevelMeter.cpp)
+    Source/UI/LevelMeter.cpp
+    Source/UI/UiLogWindows.cpp)
 
 function(moontune_configure target)
     target_sources(${target} PRIVATE ${MOONTUNE_CORE_SOURCES})

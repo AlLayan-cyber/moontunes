@@ -245,6 +245,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CMakeLists.txt
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v5
         with:
           path: art
@@ -253,9 +257,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          v=$(sed -nE 's/^project\(MoonTune VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$v" || { echo "version not found in CMakeLists.txt"; exit 1; }
           ls -R art
+          # File names carry the version, so downloads of different builds are told apart.
+          mkdir -p out
+          cp art/MoonTune-Windows-Setup/MoonTune-Windows-Setup.exe "out/MoonTune-$v-Windows-Setup.exe"
+          cp art/MoonTune-macOS-Installer/MoonTune-macOS.dmg "out/MoonTune-$v-macOS.dmg"
+          cp art/MoonTune-macOS-AU-VST3/MoonTune-macOS-plugins.zip "out/MoonTune-$v-macOS-plugins.zip"
           gh release delete latest -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          files=$(find art -type f \( -name '*.exe' -o -name '*.dmg' -o -name 'MoonTune-macOS-plugins.zip' \))
-          gh release create latest -R "$GITHUB_REPOSITORY" --title "MoonTune (latest build)" \
-            --notes "Windows: MoonTune-Windows-Setup.exe. macOS: MoonTune-macOS.dmg (installer inside). Built from ${GITHUB_SHA::7}." \
-            --target "$GITHUB_SHA" $files
+          gh release create latest -R "$GITHUB_REPOSITORY" --title "MoonTune $v" \
+            --notes "MoonTune $v. Windows: MoonTune-$v-Windows-Setup.exe. macOS: MoonTune-$v-macOS.dmg (installer inside). Built from ${GITHUB_SHA::7}." \
+            --target "$GITHUB_SHA" out/*

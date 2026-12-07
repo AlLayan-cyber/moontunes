@@ -740,7 +740,9 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
     auto result = std::make_shared<RenderedAudio>();
     result->sampleRate = fs;
     result->ranges = take.getRanges();
-    result->samples.assign ((size_t) take.getEndSample(), 0.0f);
+    // Sized from the same ranges snapshot that drives the loop below (the take can change on
+    // another thread between two separate reads).
+    result->samples.assign ((size_t) (result->ranges.empty() ? 0 : std::max<juce::int64> (0, result->ranges.back().end)), 0.0f);
 
     std::vector<Note> notes = notesIn;
     std::sort (notes.begin(), notes.end(), [] (const Note& x, const Note& y) { return x.startSeconds < y.startSeconds; });

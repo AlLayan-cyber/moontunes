@@ -405,10 +405,11 @@ public:
         if (! channels.empty())
         {
             // Mono events next to stereo ones: their mono signal in every channel.
-            const auto end = (size_t) take->getEndSample();
+            const auto takeRanges = take->getRanges();   // one snapshot sizes and drives the loop
+            const auto end = (size_t) (takeRanges.empty() ? 0 : std::max<juce::int64> (0, takeRanges.back().end));
             for (auto& c : channels) if (c.size() < end) c.resize (end, 0.0f);
-            for (const auto& rg : take->getRanges())
-                for (auto pos = rg.start; pos < rg.end; ++pos)
+            for (const auto& rg : takeRanges)
+                for (auto pos = std::max<juce::int64> (0, rg.start); pos < rg.end; ++pos)
                 {
                     bool st = false;
                     for (const auto& s : stereoRanges) st = st || (pos >= s.start && pos < s.end);

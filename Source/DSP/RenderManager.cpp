@@ -132,9 +132,19 @@ void RenderManager::ensurePlainSamples (const std::shared_ptr<TakeAudio>& take)
 {
     if (plainSamples == nullptr || plainTake != take.get() || plainVersion != cachedResultVersion)
     {
-        auto v = std::make_shared<std::vector<float>> ((size_t) take->getEndSample(), 0.0f);
-        for (const auto& r : take->getRanges())
-            take->read (r.start, v->data() + r.start, (int) r.length());
+        // One snapshot of the ranges sizes the buffer and drives the reads: the take can grow
+        // (recording, ARA import) or be cleared on another thread in between, and reading ranges
+        // fetched later into a buffer sized earlier wrote past its end (crash seen in CI on Clear).
+        const auto ranges = take->getRanges();
+        const juce::int64 end = ranges.empty() ? 0 : ranges.back().end;
+        auto v = std::make_shared<std::vector<float>> ((size_t) std::max<juce::int64> (0, end), 0.0f);
+        for (const auto& r : ranges)
+        {
+            const auto start = std::max<juce::int64> (0, r.start);
+            const auto stop = std::min<juce::int64> (r.end, (juce::int64) v->size());
+            if (stop > start)
+                take->read (start, v->data() + start, (int) (stop - start));
+        }
         plainSamples = std::move (v);
         plainTake = take.get();
         plainVersion = cachedResultVersion;

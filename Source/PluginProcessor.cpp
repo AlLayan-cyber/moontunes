@@ -381,6 +381,7 @@ public:
             for (int ch = 0; ch < nCh; ++ch)
                 juce::FloatVectorOperations::addWithMultiply (mono.data(), chOut[(size_t) ch].data(), 1.0f / (float) nCh, outLen);
             take->write (r.songStart, mono.data(), outLen);
+            logImportedEvent ((int) (&item - items.data()), r, hostRate, chOut);
 
             // Keep the original channels when they differ (stereo vocal): untouched audio then
             // plays in its own channels, bit for bit.
@@ -431,6 +432,63 @@ public:
     }
 
 private:
+    // Diagnostics: what the host handed over for each event (rates, positions, channel levels, how
+    // alike the channels are) goes to the ARA log, and the event's audio exactly as imported (every
+    // channel, at the project rate; the analysed signal is their average) is kept next to the log as
+    // MoonTune-ARA-event<k>.wav (overwritten by the next import, first 4 events, up to 10 minutes).
+    static void logImportedEvent (int index, const AraRegion& r, double rate, const std::vector<std::vector<float>>& ch)
+    {
+        const int n = ch.empty() ? 0 : (int) ch[0].size();
+        juce::String line;
+        line << "import event " << index << ": source " << juce::String (r.sourceRate, 0) << " Hz -> project "
+             << juce::String (rate, 0) << " Hz, " << (int) ch.size() << " ch, song " << juce::String ((double) r.songStart / rate, 3)
+             << " - " << juce::String ((double) r.songEnd / rate, 3) << " s, source from " << juce::String (r.modStartPos, 1);
+        for (size_t c = 0; c < ch.size(); ++c)
+        {
+            double e = 0.0;
+            for (int i = 0; i < n; ++i) e += (double) ch[c][(size_t) i] * ch[c][(size_t) i];
+            line << ", ch" << (int) c << " " << juce::String (10.0 * std::log10 (e / juce::jmax (1, n) + 1.0e-20), 1) << " dB";
+        }
+        if (ch.size() >= 2 && n > 0)
+        {
+            // Correlation of ch1 against ch0 at lags up to +-2 ms: a delay or polarity flip between
+            // the channels makes their average lose harmonics (a comb), which can mislead pitch.
+            const int maxLag = (int) std::lround (rate * 0.002);
+            double best = -2.0; int bestLag = 0; double at0 = 0.0;
+            for (int lag = -maxLag; lag <= maxLag; ++lag)
+            {
+                double xy = 0.0, xx = 0.0, yy = 0.0;
+                for (int i = juce::jmax (0, -lag); i < juce::jmin (n, n - lag); i += 2)
+                {
+                    const double a = ch[0][(size_t) i], b = ch[1][(size_t) (i + lag)];
+                    xy += a * b; xx += a * a; yy += b * b;
+                }
+                const double c = xx > 0.0 && yy > 0.0 ? xy / std::sqrt (xx * yy) : 0.0;
+                if (lag == 0) at0 = c;
+                if (std::abs (c) > std::abs (best)) { best = c; bestLag = lag; }
+            }
+            line << ", ch0/ch1 corr " << juce::String (at0, 4) << " (best " << juce::String (best, 4) << " at "
+                 << juce::String (1000.0 * bestLag / rate, 3) << " ms)";
+        }
+        AraLog::write (line);
+
+        if (index >= 4 || n <= 0 || ch.empty())
+            return;
+        const int len = juce::jmin (n, (int) (600.0 * rate));
+        juce::AudioBuffer<float> buf ((int) ch.size(), len);
+        for (size_t c = 0; c < ch.size(); ++c)
+            buf.copyFrom ((int) c, 0, ch[c].data(), len);
+        auto f = AraLog::file().getSiblingFile ("MoonTune-ARA-event" + juce::String (index) + ".wav");
+        f.deleteFile();
+        juce::WavAudioFormat wav;
+        if (auto os = std::unique_ptr<juce::OutputStream> (f.createOutputStream()))
+            if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), rate, (unsigned int) ch.size(), 32, {}, 0)))
+            {
+                os.release();
+                w->writeFromAudioSampleBuffer (buf, 0, len);
+            }
+    }
+
     struct Safe
     {
         explicit Safe (MoonTuneAudioProcessor* p) : ref (p->araAlive) {}
@@ -946,6 +1004,8 @@ void MoonTuneAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         takeState.setProperty ("ranges", ranges.joinIntoString (";"), nullptr);
     }
 
+    // Which analyzer produced the saved notes (unedited ones are refreshed when it changes).
+    takeState.setProperty ("analyzer", AnalysisResult::analyzerVersion, nullptr);
     ProjectState::save (parameters, noteModel, uiCopy, destData, takeState);
 }
 
@@ -954,6 +1014,12 @@ void MoonTuneAudioProcessor::setStateInformation (const void* data, int sizeInBy
     juce::ValueTree uiCopy (ProjectState::ids::ui);
     juce::ValueTree takeState;
     const auto result = ProjectState::restore (data, sizeInBytes, parameters, noteModel, uiCopy, &takeState);
+
+    // Notes saved by an older analyzer (or before the version was stored): the next analysis of
+    // the take (re-opened capture or ARA import) replaces the ones the user has not edited.
+    if (result.loaded && noteModel.sizeAll() > 0
+        && (int) takeState.getProperty ("analyzer", 0) < AnalysisResult::analyzerVersion)
+        analysis.refreshUneditedNotesOnNextAnalysis();
 
     // Re-open the captured vocal (loaded and analysed in the background).
     const auto takeId = result.loaded ? takeState.getProperty ("id").toString() : juce::String();

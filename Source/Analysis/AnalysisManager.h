@@ -36,6 +36,11 @@ public:
     void analyseCapture (std::shared_ptr<TakeAudio>, TakeAudio::Range capturedRange);
     void loadTake (const juce::String& takeId, std::vector<TakeAudio::Range> ranges);
 
+    // The restored notes came from an older analyzer: the next analysis of this take replaces every
+    // note the user has not edited (edited ones stay exactly as they are), so a fix in the analyzer
+    // reaches saved projects without the user doing anything.
+    void refreshUneditedNotesOnNextAnalysis() noexcept { refreshUnedited.store (true); }
+
     // ARA: a take assembled from the host's audio events. Notes inside `replace` (seconds) are
     // replaced by the analysis; all other notes are kept. If `replaceAllWhenEmpty` and there are
     // no notes yet, every analysed note is taken. Nothing is written to disk.
@@ -77,7 +82,9 @@ private:
     void run() override;
     void process (const Job&);
     void publish (std::shared_ptr<const AnalysisResult>);
-    void mergeNotes (const AnalysisResult&, double fromSeconds, double toSeconds);
+    // keepEdited: notes the user edited stay (and no new note is placed over them); the rest of
+    // [from, to] is taken from the analysis.
+    void mergeNotes (const AnalysisResult&, double fromSeconds, double toSeconds, bool keepEdited = false);
     void setMessage (Status, const juce::String&);
 
     NoteModel& noteModel;
@@ -93,6 +100,7 @@ private:
     std::atomic<Status> status { Status::idle };
     std::atomic<float> progress { 0.0f };
     std::atomic<bool> cancel { false };
+    std::atomic<bool> refreshUnedited { false };
     juce::WaitableEvent wake;
 };
 

@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 endif()
 
-project(MoonTune VERSION 0.3.6 LANGUAGES C CXX)
+project(MoonTune VERSION 0.3.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -146,6 +146,12 @@ juce_add_plugin(MoonTune
 moontune_configure(MoonTune)
 target_sources(MoonTune PRIVATE Source/ARA/MoonTuneARA.cpp)
 target_compile_definitions(MoonTune PRIVATE JUCE_VST3_CAN_REPLACE_VST2=0)
+# macOS: without this every small repaint (playhead strip, a button) redraws the whole plug-in
+# window (setNeedsDisplayInRect is coalesced to the full view since macOS 14); the Metal-backed
+# CoreGraphics renderer keeps repaints to the dirty rectangles.
+if(APPLE)
+    target_compile_definitions(MoonTune PUBLIC JUCE_COREGRAPHICS_RENDER_WITH_MULTIPLE_PAINT_CALLS=1)
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests (console app, no host required)
@@ -164,7 +170,8 @@ if(MOONTUNE_BUILD_TESTS)
         Tests/CaptureTests.cpp
         Tests/RenderTests.cpp
         Tests/EditingTests.cpp
-        Tests/RealFileCheck.cpp)
+        Tests/RealFileCheck.cpp
+        Tests/UiPerfCheck.cpp)
     target_compile_definitions(MoonTuneTests PRIVATE
         JucePlugin_Name="MoonTune"
         JucePlugin_IsSynth=0

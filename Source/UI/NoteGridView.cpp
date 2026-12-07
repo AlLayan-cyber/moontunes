@@ -189,7 +189,9 @@ void NoteGridView::paintWaveform (juce::Graphics& g, juce::Rectangle<int> area)
 
 void NoteGridView::setMusicalGrid (double bpm, double ppqAtZero, int numerator, int denominator, int division, bool triplet)
 {
-    if (juce::exactlyEqual (bpm, gridBpm) && juce::exactlyEqual (ppqAtZero, gridPpqAtZero) && numerator == gridNum
+    // ppqAtZero is recomputed from every audio block (ppq - seconds * bpm / 60) and jitters in the last
+    // digits while the DAW plays: comparing it exactly repainted the whole grid on every UI tick.
+    if (std::abs (bpm - gridBpm) < 1.0e-6 && std::abs (ppqAtZero - gridPpqAtZero) < 1.0e-4 && numerator == gridNum
         && denominator == gridDen && division == gridDivision && triplet == gridTriplet)
         return;
     gridBpm = bpm; gridPpqAtZero = ppqAtZero; gridNum = std::max (1, numerator); gridDen = std::max (1, denominator);
@@ -223,6 +225,20 @@ bool NoteGridView::isTimeVisible (double seconds, double marginFraction) const n
 {
     const double width = (double) gridArea().getWidth() / view.pixelsPerSecond;
     return seconds >= view.startSeconds + width * marginFraction && seconds <= view.startSeconds + width * (1.0 - marginFraction);
+}
+
+bool NoteGridView::anyNoteVisible()
+{
+    syncWithModel();
+    const auto area = gridArea().toFloat();
+    for (const auto& n : notes)
+    {
+        if (! n.isNote()) continue;
+        const float x0 = secondsToX (n.outStart()), x1 = secondsToX (n.outEnd()), y = pitchToY (displayPitch (n));
+        if (x1 >= area.getX() && x0 <= area.getRight() && y >= area.getY() && y <= area.getBottom())
+            return true;
+    }
+    return false;
 }
 
 void NoteGridView::fitToNotes()
@@ -1309,6 +1325,8 @@ void NoteGridView::mouseDown (const juce::MouseEvent& e)
                 setBreathMode (false);
                 if (onBreathModeChanged) onBreathModeChanged (false);
             }
+            if (onLocate)
+                onLocate (std::max (0.0, xToSeconds (e.position.x)));   // and the cursor goes there
             return;
         }
     }
@@ -1667,6 +1685,9 @@ void NoteGridView::mouseUp (const juce::MouseEvent& e)
                          : finished == Drag::driftHandle ? "Pitch drift" : "Change note length";
         history->endGesture (name);
     }
+    // A plain click on empty grid (no lasso drawn) puts the cursor there, like a click on the ruler.
+    if (finished == Drag::lasso && e.getDistanceFromDragStart() < 4 && onLocate)
+        onLocate (std::max (0.0, xToSeconds (dragStart.x)));
     if (finished == Drag::lasso || finished == Drag::pan)
         repaint();
     if (onAuditionStop)

@@ -315,6 +315,66 @@ public:
             expect (b.getNoteModel().getSnapshot().front() == n);
         }
 
+        beginTest ("Project saved by an older analyzer: unedited notes are re-analysed, edited ones kept");
+        {
+            const double sr = 48000.0;
+            const auto audio = renderMelody ({ { 0.3, 1.0, 60 }, { 1.2, 1.9, 64 } }, sr, 2.2);
+
+            // State as an older MoonTune saved it: the first note an octave off (the old analyzer's
+            // error, untouched by the user), the second moved by the user.
+            auto wrong = makeNote (1, 0.3, 1.0, 72.0f, 0.0f, 0.0);
+            auto edited = makeNote (2, 1.2, 1.9, 64.0f, 150.0f, 0.0);
+            juce::MemoryBlock oldState;
+            {
+                MoonTuneAudioProcessor old;
+                old.getNoteModel().replaceAll ({ wrong, edited });
+                old.getStateInformation (oldState);
+                auto xml = juce::AudioProcessor::getXmlFromBinary (oldState.getData(), (int) oldState.getSize());
+                expect (xml != nullptr);
+                if (xml != nullptr)
+                {
+                    auto tree = juce::ValueTree::fromXml (*xml);
+                    auto take = tree.getChildWithName (ProjectState::ids::take);
+                    expectEquals ((int) take.getProperty ("analyzer", 0), AnalysisResult::analyzerVersion);
+                    take.removeProperty ("analyzer", nullptr);   // older versions did not store it
+                    if (auto x = tree.createXml())
+                    {
+                        oldState.reset();
+                        juce::AudioProcessor::copyXmlToBinary (*x, oldState);
+                    }
+                }
+            }
+
+            MoonTuneAudioProcessor p;
+            p.getAnalysis().setStorageDirectory (tempDir());
+            p.prepareToPlay (sr, 512);
+            p.setStateInformation (oldState.getData(), (int) oldState.getSize());
+            expectEquals (p.getNoteModel().size(), 2);
+
+            auto take = std::make_shared<TakeAudio> (sr);
+            take->write (0, audio.data(), (int) audio.size());
+            p.getCapture().setTake (take);
+            p.getAnalysis().analyseImported (take, {}, true);   // the ARA import of a re-opened project
+            const auto deadline = juce::Time::getMillisecondCounter() + 20000;
+            while (p.getAnalysis().getStatus() != AnalysisManager::Status::ready && juce::Time::getMillisecondCounter() < deadline)
+                juce::Thread::sleep (20);
+
+            bool editedKept = false, firstFixed = false, wrongLeft = false;
+            for (const auto& n : p.getNoteModel().getSnapshot())
+            {
+                if (! n.isNote()) continue;
+                if (n == edited) editedKept = true;
+                const double mid = 0.5 * (n.startSeconds + n.endSeconds);
+                if (mid > 0.3 && mid < 1.0)
+                {
+                    firstFixed = firstFixed || std::abs (n.detectedPitch - 60.0f) < 0.5f;
+                    wrongLeft = wrongLeft || std::abs (n.detectedPitch - 72.0f) < 0.5f;
+                }
+            }
+            expect (editedKept, "the user's edited note is kept exactly");
+            expect (firstFixed && ! wrongLeft, "the unedited note comes from the new analysis");
+        }
+
         beginTest ("Full loop: record, edit a note, the DAW plays the corrected vocal; A/B and stage bypass");
         {
             const double sr = 48000.0;
@@ -650,6 +710,29 @@ public:
                 expectWithinAbsoluteError (noteById (1).gainDb, 6.0f, 0.01f);
             }
             grid.setTool (NoteGridView::Tool::edit);
+
+            // A click on empty grid puts the cursor there (edit tool, and from another tool, which
+            // also returns to Edit); a lasso drag does not.
+            {
+                double located = -1.0;
+                grid.onLocate = [&] (double t) { located = t; };
+                const juce::Point<float> empty ((float) grid.secondsToX (3.0), grid.pitchToY (50.0f));
+                grid.mouseDown (mouse (grid, empty, empty));
+                grid.mouseUp (mouse (grid, empty, empty));
+                expectWithinAbsoluteError (located, 3.0, 0.01);
+                located = -1.0;
+                grid.mouseDown (mouse (grid, empty, empty));
+                grid.mouseDrag (mouse (grid, empty.translated (60.0f, 30.0f), empty));
+                grid.mouseUp (mouse (grid, empty.translated (60.0f, 30.0f), empty));
+                expectEquals (located, -1.0, "lasso does not move the cursor");
+                grid.setTool (NoteGridView::Tool::gain);
+                const juce::Point<float> empty2 ((float) grid.secondsToX (2.5), grid.pitchToY (50.0f));
+                grid.mouseDown (mouse (grid, empty2, empty2));
+                grid.mouseUp (mouse (grid, empty2, empty2));
+                expectWithinAbsoluteError (located, 2.5, 0.01);
+                expect (grid.getTool() == NoteGridView::Tool::edit, "back to Edit");
+                grid.onLocate = nullptr;
+            }
 
             // Custom scale: A minor + G#.
             const auto aMinor = KeyScale (9, ScaleType::NaturalMinor);

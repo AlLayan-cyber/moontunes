@@ -1,7 +1,8 @@
 ; MoonTune installer for Windows (Inno Setup 6). Built by GitHub Actions:
 ;   ISCC.exe /DAppVersion=x.y.z /DSourceDir=<folder containing MoonTune.vst3> Installer\Windows\MoonTune.iss
+; The version always comes from CMakeLists.txt via /DAppVersion (CI); building without it is an error.
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #error AppVersion not set: pass /DAppVersion=x.y.z (the version in CMakeLists.txt)
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\MoonTune_artefacts\Release\VST3"

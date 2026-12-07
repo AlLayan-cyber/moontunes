@@ -32,6 +32,28 @@ public:
         reader->read (&buf, 0, buf.getNumSamples(), 0, true, false);
         const double sr = reader->sampleRate;
 
+        // MOONTUNE_REAL_ONLY_ANALYSIS_AT=<seconds>: analysis only (dump), with the audio placed at that song
+        // position, the way the ARA import writes an event into the take.
+        if (const char* at = std::getenv ("MOONTUNE_REAL_ONLY_ANALYSIS_AT"))
+        {
+            TakeAudio placed (sr);
+            placed.write ((juce::int64) std::llround (std::atof (at) * sr), buf.getReadPointer (0), buf.getNumSamples());
+            VocalAnalyzer::Settings settings;
+            if (const char* bias = std::getenv ("MOONTUNE_REAL_LAG_BIAS"))   // experiments: lag bias override
+                settings.pitch.longerLagBias = (float) std::atof (bias);
+            const auto a = VocalAnalyzer::analyse (placed, settings);
+            if (const char* dump = std::getenv ("MOONTUNE_REAL_DUMP"))
+            {
+                juce::String csv ("start,end,pitch,confidence\n");
+                for (const auto& n : a.notes)
+                    csv << juce::String (n.startSeconds, 4) << "," << juce::String (n.endSeconds, 4) << ","
+                        << juce::String (n.pitch, 4) << "," << juce::String (n.confidence, 3) << "\n";
+                juce::File (juce::String (dump) + "_notes.csv").replaceWithText (csv);
+            }
+            expect (true);
+            return;
+        }
+
         TakeAudio take (sr);
         take.write (0, buf.getReadPointer (0), buf.getNumSamples());
         const auto analysis = VocalAnalyzer::analyse (take);

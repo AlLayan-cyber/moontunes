@@ -12,6 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # One version for everything: project(MoonTune VERSION x.y.z) in CMakeLists.txt.
+      - name: Version
+        shell: bash
+        run: |
+          v=$(sed -nE 's/^project\(MoonTune VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$v" || { echo "version not found in CMakeLists.txt"; exit 1; }
+          echo "MOONTUNE_VERSION=$v" >> "$GITHUB_ENV"
+          echo "MoonTune $v"
+
       - name: Configure (Visual Studio, x64)
         run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
 
@@ -26,15 +35,13 @@ jobs:
           path: build/MoonTune_artefacts/Release/VST3/MoonTune.vst3
 
       - name: Installer (Inno Setup)
-        continue-on-error: true
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc /DAppVersion=0.3.1 "/DSourceDir=$PWD\build\MoonTune_artefacts\Release\VST3" /O"$PWD\dist" Installer\Windows\MoonTune.iss
+          & $iscc "/DAppVersion=$env:MOONTUNE_VERSION" "/DSourceDir=$PWD\build\MoonTune_artefacts\Release\VST3" /O"$PWD\dist" Installer\Windows\MoonTune.iss
 
       - name: Upload Windows installer
-        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
           name: MoonTune-Windows-Setup
@@ -77,14 +84,29 @@ jobs:
       - name: Tools
         run: brew install ninja || true
 
+      - name: Version
+        run: |
+          v=$(sed -nE 's/^project\(MoonTune VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          test -n "$v" || { echo "version not found in CMakeLists.txt"; exit 1; }
+          echo "MOONTUNE_VERSION=$v" >> "$GITHUB_ENV"
+          echo "MoonTune $v"
+
       - name: Configure (universal arm64 + x86_64)
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build AU, VST3 and tests
         run: cmake --build build --parallel 3
 
-      # Ad-hoc signature: required for the plug-ins to load on Apple Silicon. (A Developer ID
-      # signature + notarisation needs an Apple developer account; see BUILD.md.)
+      # The bundles must carry the project version (what Logic / the Finder show).
+      - name: Check plug-in versions
+        run: |
+          R=build/MoonTune_artefacts/Release
+          for b in $R/AU/MoonTune.component $R/VST3/MoonTune.vst3; do
+            got=$(defaults read "$PWD/$b/Contents/Info.plist" CFBundleShortVersionString)
+            echo "$b: $got"
+            test "$got" = "$MOONTUNE_VERSION" || { echo "expected $MOONTUNE_VERSION"; exit 1; }
+          done
+
       # Ad-hoc signature: required for the plug-ins to load on Apple Silicon. (A Developer ID
       # signature + notarisation needs an Apple developer account; see BUILD.md.)
       - name: Sign (ad hoc) and zip the plug-ins
@@ -107,7 +129,6 @@ jobs:
           path: dist/MoonTune-macOS-plugins.zip
 
       - name: Installer (.pkg) in a disk image (.dmg)
-        continue-on-error: true
         run: |
           set -e
           R=build/MoonTune_artefacts/Release
@@ -118,7 +139,7 @@ jobs:
             pkgbuild --analyze --root pkg/$f pkg/$f.plist
             plutil -replace 0.BundleIsRelocatable -bool NO pkg/$f.plist
             pkgbuild --root pkg/$f --component-plist pkg/$f.plist --identifier com.moonmusiclabel.moontune.$f \
-                     --version 0.3.1 --install-location / pkg/out/$f.pkg
+                     --version "$MOONTUNE_VERSION" --install-location / pkg/out/$f.pkg
           done
           productbuild --distribution Installer/macOS/distribution.xml --resources Installer/macOS \
                        --package-path pkg/out dist/dmg/MoonTune.pkg
@@ -126,18 +147,15 @@ jobs:
           hdiutil create -volname "MoonTune" -srcfolder dist/dmg -ov -format UDZO dist/MoonTune-macOS.dmg
 
       - name: Upload macOS installer (.dmg)
-        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
           name: MoonTune-macOS-Installer
           path: dist/MoonTune-macOS.dmg
 
       - name: Unit tests
-        continue-on-error: true
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: auval (Audio Unit validation)
-        continue-on-error: true
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R build/MoonTune_artefacts/Release/AU/MoonTune.component ~/Library/Audio/Plug-Ins/Components/
@@ -148,7 +166,6 @@ jobs:
           grep -q "AU VALIDATION SUCCEEDED" auval.txt
 
       - name: pluginval (strictness 10, VST3)
-        continue-on-error: true
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -o -q pluginval.zip -d pluginval
@@ -156,6 +173,16 @@ jobs:
             "build/MoonTune_artefacts/Release/VST3/MoonTune.vst3" 2>&1 | tee pluginval.txt
           ! grep -q '!!!' pluginval.txt
           grep -qx 'SUCCESS' pluginval.txt
+
+      - name: Upload auval / pluginval logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: validation-logs-macos
+          path: |
+            auval.txt
+            pluginval.txt
+          if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
   # ARA 2 compliance: Celemony's ARA test host runs its whole test suite against the plug-in
@@ -194,10 +221,21 @@ jobs:
           if grep -qiE "ARA_ASSERT|violation" ara.txt; then echo "ARA API violations found"; exit 1; fi
           echo "ARA test host: no API violations"
 
+      - name: Upload ARA test host report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ara-test-host-report
+          path: ara.txt
+          if-no-files-found: ignore
+
   # ---------------------------------------------------------------------------
   # Installers on the repository's Releases page (one stable place to download them).
+  # Only from main, and only when every check passed (tests, auval, pluginval, ARA test host):
+  # a failed check stops the publication.
   release:
-    needs: [windows, macos]
+    needs: [windows, macos, ara-check]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -205,6 +243,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           path: art
+          pattern: MoonTune-*
       - name: Publish "latest" release
         env:
           GH_TOKEN: ${{ github.token }}

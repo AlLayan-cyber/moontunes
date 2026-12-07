@@ -77,7 +77,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # universal build; arm64 runners were out of capacity (Dec 2026)
     steps:
       - uses: actions/checkout@v5
 

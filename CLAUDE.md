@@ -127,6 +127,15 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
 - CI: macOS на `macos-15-intel` (arm64-раннеры GitHub были без мощностей); на Mac однажды был SegFault в тестах
   (не повторился) — при падении CI запускает тесты под lldb и печатает стек.
 
+## В работе (ветка wip/buttons, ждёт «собирай» → 0.3.9)
+- Проверено Claude в Fender на 0.3.8: окно плагина не перерисовывается после кликов (клики доходят: хост меняет
+  параметр Engine, курсор Fender переставляется кликом по сетке — в логе «host transport control yes»).
+  Причина: в JUCE 8.0.10 и GDI, и Direct2D превращают repaint() в WM_PAINT только по vblank-потоку, а в окне
+  Fender vblank не приходит. Исправление: `RepaintPump` в PluginEditor (Windows, 60 Гц,
+  `peer->performAnyPendingRepaintsNow()`).
+- Кнопки движка подсвечивали прежний движок: `updateEngineButtons` читал значение из процессора раньше, чем оно
+  обновилось; теперь берёт значение из колбэка ParameterAttachment.
+
 ## Fender «Edit with» (не решено)
 Лог 0.3.4 на Windows: ARA в Fender работает полностью через инсерт (все роли, регион, доступ к аудио,
 хост спрашивает ноты). В «Edit with» MoonTune всё равно нет, хотя в Plugins-en.settings записан как

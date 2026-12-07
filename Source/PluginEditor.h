@@ -54,7 +54,7 @@ private:
     void removeCorrection (bool selectedOnly);
     void updateUndoButtons();
     void updateFollow();
-    void updateEngineButtons();
+    void updateEngineButtons (int engine);
 
     MoonTuneAudioProcessor& processor;
     MoonLookAndFeel lookAndFeel;
@@ -68,6 +68,22 @@ private:
         KeepAlive() { setInterceptsMouseClicks (false, false); setOpaque (false); }
         void paint (juce::Graphics& g) override { g.setColour (juce::Colours::transparentBlack); g.fillRect (0, 0, 1, 1); }
     } keepAlive;
+
+    // Windows: JUCE 8.0.10 turns repaint() requests into WM_PAINT only from its vblank thread. In a
+    // host's plug-in window (Fender Studio Pro) those vblank callbacks do not arrive, so clicks were
+    // handled (the host saw the parameter change) but the window kept showing the old picture until
+    // the next mouse event or until it was minimised. This pump hands pending repaints to Windows
+    // itself, 60 times a second; when vblank works it finds nothing to do.
+    struct RepaintPump final : juce::Timer
+    {
+        juce::Component& owner;
+        explicit RepaintPump (juce::Component& c) : owner (c) {}
+        void timerCallback() override
+        {
+            if (auto* peer = owner.getPeer())
+                peer->performAnyPendingRepaintsNow();
+        }
+    } repaintPump { *this };
 
     juce::TextButton recButton { "REC" }, clearButton { "CLEAR" }, undoButton { "UNDO" }, redoButton { "REDO" },
                      keyButton { "ANALYZE KEY" }, correctButton { "CORRECT PITCH" };

@@ -155,7 +155,7 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
                              "pitch, plus the breath layer. Renders about twice as long.");
     {
         auto* engineParam = p.getParameterState().getParameter (ParamIDs::engine.getParamID());
-        engineAttachment = std::make_unique<juce::ParameterAttachment> (*engineParam, [this] (float) { updateEngineButtons(); });
+        engineAttachment = std::make_unique<juce::ParameterAttachment> (*engineParam, [this] (float v) { updateEngineButtons (juce::roundToInt (v)); });
         engineAttachment->sendInitialUpdate();
         cleanButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (0.0f); };
         trueVoiceButton.onClick = [this] { engineAttachment->setValueAsCompleteGesture (1.0f); };
@@ -320,6 +320,9 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
     seenNoteVersion = (juce::uint32) -1;   // first tick: refresh the notes and check they are in view
     timerCallback();
     startTimerHz (30);
+   #if JUCE_WINDOWS
+    repaintPump.startTimerHz (60);
+   #endif
 }
 
 MoonTuneAudioProcessorEditor::~MoonTuneAudioProcessorEditor()
@@ -327,6 +330,7 @@ MoonTuneAudioProcessorEditor::~MoonTuneAudioProcessorEditor()
     // Stop every redraw first and take the view off screen at once, so nothing is painted while
     // the host is closing the window.
     stopTimer();
+    repaintPump.stopTimer();
     setVisible (false);
     for (auto* child : getChildren())
         if (auto* t = dynamic_cast<juce::Timer*> (child))
@@ -464,9 +468,11 @@ void MoonTuneAudioProcessorEditor::updateWaveform()
     grid.setWaveform (peaks);
 }
 
-void MoonTuneAudioProcessorEditor::updateEngineButtons()
+// The attachment calls this with the new value before the processor's own copy of the parameter
+// is updated (JUCE calls parameter listeners in reverse order), so the value is passed in rather
+// than read back from the processor - reading it back lit the previous engine's button.
+void MoonTuneAudioProcessorEditor::updateEngineButtons (int e)
 {
-    const int e = processor.getRenderOptions().engine;
     cleanButton.setToggleState (e == Engine::harmonyClean, juce::dontSendNotification);
     trueVoiceButton.setToggleState (e == Engine::trueVoice, juce::dontSendNotification);
     hybridButton.setToggleState (e == Engine::hybrid, juce::dontSendNotification);

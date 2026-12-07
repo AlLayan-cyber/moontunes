@@ -38,7 +38,10 @@ public:
         {
             TakeAudio placed (sr);
             placed.write ((juce::int64) std::llround (std::atof (at) * sr), buf.getReadPointer (0), buf.getNumSamples());
-            const auto a = VocalAnalyzer::analyse (placed);
+            VocalAnalyzer::Settings settings;
+            if (const char* bias = std::getenv ("MOONTUNE_REAL_LAG_BIAS"))   // experiments: lag bias override
+                settings.pitch.longerLagBias = (float) std::atof (bias);
+            const auto a = VocalAnalyzer::analyse (placed, settings);
             if (const char* dump = std::getenv ("MOONTUNE_REAL_DUMP"))
             {
                 juce::String csv ("start,end,pitch,confidence\n");

@@ -174,6 +174,55 @@ public:
                 expectWithinAbsoluteError (r.notes[1].startSeconds, 0.7, 0.03);
         }
 
+        beginTest ("Second harmonic stronger than the fundamental: the note is not an octave up");
+        {
+            // A vowel formant on the 2nd harmonic: H2 well above a weak fundamental, odd harmonics
+            // present (the true period). The detector must keep the sung octave.
+            const double sr = 48000.0;
+            const std::vector<std::pair<int, double>> cases { { 50, -15.0 }, { 52, -6.0 }, { 52, -18.0 }, { 55, -20.0 },
+                                                              { 57, -18.0 }, { 60, -15.0 }, { 64, -18.0 } };
+            for (const auto& [midi, h1Db] : cases)
+            {
+                const double f0 = 440.0 * std::pow (2.0, (midi - 69) / 12.0);
+                std::vector<float> audio ((size_t) (1.2 * sr), 0.0f);
+                juce::Random rnd (midi * 7 + (int) -h1Db);
+                std::vector<double> phase0 (40);
+                for (auto& ph : phase0) ph = rnd.nextDouble() * juce::MathConstants<double>::twoPi;
+                double ph = 0.0, peak = 0.0;
+                std::vector<double> y (audio.size(), 0.0);
+                for (size_t i = (size_t) (0.2 * sr); i < (size_t) (1.0 * sr); ++i)
+                {
+                    const double t = (double) i / sr;
+                    ph += juce::MathConstants<double>::twoPi * f0 * std::pow (2.0, 0.25 * std::sin (juce::MathConstants<double>::twoPi * 5.5 * t) / 12.0) / sr;
+                    double v = 0.0;
+                    for (int k = 1; k < 40 && k * f0 < 16000.0; ++k)
+                    {
+                        double a = 1.0 / k;
+                        for (const auto& [fc, bw, g] : { std::tuple<double, double, double> { 2.0 * f0, 60.0, 6.0 },
+                                                          { 2200.0, 250.0, 1.5 }, { 3000.0, 300.0, 1.0 } })
+                            a *= 1.0 + g * std::exp (-0.5 * std::pow ((k * f0 - fc) / bw, 2.0));
+                        if (k == 1) a *= std::pow (10.0, h1Db / 20.0);
+                        v += a * std::sin (k * ph + phase0[(size_t) k]);
+                    }
+                    const double env = std::min ({ 1.0, (t - 0.2) / 0.04, (1.0 - t) / 0.06 });
+                    y[i] = v * env;
+                    peak = std::max (peak, std::abs (y[i]));
+                }
+                for (size_t i = 0; i < audio.size(); ++i)
+                    audio[i] = (float) (0.3 * y[i] / peak + 0.001 * (rnd.nextDouble() - 0.5));
+                const auto r = VocalAnalyzer::analyseBuffer (audio.data(), (int) audio.size(), sr);
+                bool found = false;
+                for (const auto& n : r.notes)
+                    if (n.endSeconds - n.startSeconds > 0.3)
+                    {
+                        found = true;
+                        expectWithinAbsoluteError (n.pitch, (float) midi, 0.5f,
+                                                   "MIDI " + juce::String (midi) + ", H1 " + juce::String (h1Db) + " dB");
+                    }
+                expect (found, "a note was detected");
+            }
+        }
+
         beginTest ("Quiet hum in pauses (55 Hz) is not a note; a loud low sung note stays");
         {
             const double sr = 48000.0;

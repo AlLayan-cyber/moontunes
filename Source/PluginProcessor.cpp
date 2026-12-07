@@ -1004,6 +1004,8 @@ void MoonTuneAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         takeState.setProperty ("ranges", ranges.joinIntoString (";"), nullptr);
     }
 
+    // Which analyzer produced the saved notes (unedited ones are refreshed when it changes).
+    takeState.setProperty ("analyzer", AnalysisResult::analyzerVersion, nullptr);
     ProjectState::save (parameters, noteModel, uiCopy, destData, takeState);
 }
 
@@ -1012,6 +1014,12 @@ void MoonTuneAudioProcessor::setStateInformation (const void* data, int sizeInBy
     juce::ValueTree uiCopy (ProjectState::ids::ui);
     juce::ValueTree takeState;
     const auto result = ProjectState::restore (data, sizeInBytes, parameters, noteModel, uiCopy, &takeState);
+
+    // Notes saved by an older analyzer (or before the version was stored): the next analysis of
+    // the take (re-opened capture or ARA import) replaces the ones the user has not edited.
+    if (result.loaded && noteModel.sizeAll() > 0
+        && (int) takeState.getProperty ("analyzer", 0) < AnalysisResult::analyzerVersion)
+        analysis.refreshUneditedNotesOnNextAnalysis();
 
     // Re-open the captured vocal (loaded and analysed in the background).
     const auto takeId = result.loaded ? takeState.getProperty ("id").toString() : juce::String();

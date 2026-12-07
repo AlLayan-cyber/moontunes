@@ -233,7 +233,11 @@ void AnalysisManager::process (const Job& job)
     if (cancel.load() || threadShouldExit())
         return;   // cleared or shutting down
 
-    if (job.type == Job::Type::analyseCapture)
+    if (refreshUnedited.exchange (false) && noteModel.sizeAll() > 0 && job.type != Job::Type::analyseCapture)
+    {
+        mergeNotes (*analysed, 0.0, 1.0e9, true);
+    }
+    else if (job.type == Job::Type::analyseCapture)
     {
         const double sr = take->getSampleRate();
         mergeNotes (*analysed, (double) job.range.start / sr, (double) job.range.end / sr);
@@ -257,7 +261,18 @@ void AnalysisManager::process (const Job& job)
     setMessage (Status::ready, juce::String ((int) noteModel.size()) + " notes");
 }
 
-void AnalysisManager::mergeNotes (const AnalysisResult& r, double from, double to)
+static bool isEdited (const Note& n)
+{
+    Note plain;
+    plain.id = n.id;
+    plain.kind = n.kind;
+    plain.startSeconds = n.startSeconds;
+    plain.endSeconds = n.endSeconds;
+    plain.detectedPitch = n.detectedPitch;
+    return n != plain;
+}
+
+void AnalysisManager::mergeNotes (const AnalysisResult& r, double from, double to, bool keepEdited)
 {
     auto existing = noteModel.getSnapshot();
     std::vector<Note> merged;
@@ -267,15 +282,20 @@ void AnalysisManager::mergeNotes (const AnalysisResult& r, double from, double t
     for (const auto& n : existing)
     {
         const double mid = 0.5 * (n.startSeconds + n.endSeconds);
-        if (mid < from || mid > to)   // outside the re-captured range: keep
+        if (mid < from || mid > to || (keepEdited && isEdited (n)))   // outside the range, or the user's edit: keep
             merged.push_back (n);
     }
+    const auto keptEdit = [&] (double mid)
+    {
+        return keepEdited && std::any_of (merged.begin(), merged.end(), [&] (const Note& k)
+                                          { return isEdited (k) && mid >= k.startSeconds && mid <= k.endSeconds; });
+    };
 
     juce::int64 nextId = noteModel.nextFreeId();
     for (const auto& a : r.notes)
     {
         const double mid = 0.5 * (a.startSeconds + a.endSeconds);
-        if (mid < from || mid > to)
+        if (mid < from || mid > to || keptEdit (mid))
             continue;
 
         Note n;
@@ -292,7 +312,7 @@ void AnalysisManager::mergeNotes (const AnalysisResult& r, double from, double t
     for (const auto& nz : r.noise)
     {
         const double mid = 0.5 * (nz.startSeconds + nz.endSeconds);
-        if (mid < from || mid > to)
+        if (mid < from || mid > to || keptEdit (mid))
             continue;
         Note n;
         n.id = nextId++;

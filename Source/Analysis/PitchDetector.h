@@ -29,7 +29,13 @@ struct PitchDetectorSettings
     double windowSeconds = 0.025;
 
     // Candidate selection (the defaults are the shipping values; changed only by experiments).
-    float longerLagBias = 0.15f;  // Viterbi cost per octave below the frame's shortest-lag candidate
+    // Viterbi cost per octave below the frame's shortest-lag candidate. It breaks ties toward the
+    // higher pitch (every multiple of the true period is also a dip), but on real voices whose second
+    // harmonic is stronger than the fundamental (a vowel formant on H2, stem-separated vocals) the
+    // half-period dip is only slightly shallower than the true one, and 0.15 picked the overtone: notes
+    // an octave up. Swept on five real takes against pYIN + Praat (where both agree): octave errors
+    // 50 at 0.15, 1 at 0.02, octave-down errors appear below 0.02; synthetic EXP-001 unchanged.
+    float longerLagBias = 0.02f;
     int maxCandidates = 5;        // shortest-lag CMNDF dips kept per frame
 };
 

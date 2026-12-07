@@ -24,7 +24,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     // Embedded into (or moved between) host windows: paint everything once, the host may show stale pixels.
-    void parentHierarchyChanged() override { repaint(); }
+    void parentHierarchyChanged() override;
+    void useGdiRendererOnWindows();
 
     static constexpr int defaultWidth = 1280, defaultHeight = 760;
     static constexpr int minWidth = 1200, minHeight = 560, maxWidth = 3840, maxHeight = 2160;

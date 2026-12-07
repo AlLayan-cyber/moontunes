@@ -572,6 +572,7 @@ void MoonTuneAudioProcessor::pollAra()
             ? "ARA: bound (" + roles.trim() + "); regions: playback " + juce::String (prN) + ", editor " + juce::String (erN)
               + " (+" + juce::String (erSeq) + " tracks); document tracks " + juce::String (docSeq)
               + "; audio " + juce::String (accessible) + "/" + juce::String (sources) + " readable"
+              + "; host transport control " + (canControlHost() ? "yes" : "no")
             : juce::String ("ARA: the host has not connected ARA to this instance (") + getWrapperTypeDescription (wrapperType)
               + ", " + juce::PluginHostType().getHostDescription() + ")";
         if (diag != araDiag)

@@ -346,6 +346,26 @@ void MoonTuneAudioProcessorEditor::updateUndoButtons()
 // --- Transport from inside MoonTune ------------------------------------------------------
 // ARA: the DAW's own transport is driven. Without ARA a plug-in cannot move the DAW, so MoonTune
 // plays the edited vocal itself (preview) while the DAW is stopped.
+void MoonTuneAudioProcessorEditor::parentHierarchyChanged()
+{
+    useGdiRendererOnWindows();
+    repaint();
+}
+
+void MoonTuneAudioProcessorEditor::useGdiRendererOnWindows()
+{
+   #if JUCE_WINDOWS
+    // JUCE 8's Direct2D renderer paints from a vblank thread instead of WM_PAINT; inside a host's
+    // plug-in window (seen in Fender Studio Pro) the screen then lags one step behind: a clicked
+    // button or a new note list shows only after the next mouse event or after minimising the
+    // window. The GDI renderer paints on WM_PAINT like the host's own windows (fixed upstream after
+    // JUCE 8.0.10: "Direct2D: Use WM_PAINT and vblank callbacks to drive painting").
+    if (auto* peer = getPeer())
+        if (peer->getCurrentRenderingEngine() != 0)
+            peer->setCurrentRenderingEngine (0);
+   #endif
+}
+
 void MoonTuneAudioProcessorEditor::locate (double seconds)
 {
     locator = seconds;
@@ -528,6 +548,7 @@ void MoonTuneAudioProcessorEditor::timerCallback()
    #if JUCE_MAC
     keepAlive.repaint();
    #endif
+    useGdiRendererOnWindows();   // in case the host created the window after parentHierarchyChanged
     updateReference();
     auto& model = processor.getNoteModel();
     auto& analysis = processor.getAnalysis();

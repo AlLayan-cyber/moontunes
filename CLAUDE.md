@@ -19,7 +19,7 @@
   «Read and write», иначе релиз не создастся.
 
 ## Как работаем дальше
-Рабочая ветка — `main` (выпущена 0.3.7). Новые правки до «собирай» держи в отдельной ветке `wip/...`
+Рабочая ветка — `main` (выпущена 0.3.8). Новые правки до «собирай» держи в отдельной ветке `wip/...`
 и пушь с `[skip ci]`; по «собирай» — влить в `main`, поднять `VERSION` в CMakeLists.txt, push в `main`
 → CI соберёт и выложит установщики в Releases `latest`.
 
@@ -36,7 +36,7 @@
 
 ## Продукт
 MoonTune — редактор вокала в духе Melodyne. VST3 (Windows, macOS), AU (macOS), **ARA 2**.
-C++20, JUCE 8.0.10, CMake, ARA SDK 2.2.0 (FetchContent). Версия сейчас **0.3.7**.
+C++20, JUCE 8.0.10, CMake, ARA SDK 2.2.0 (FetchContent). Версия сейчас **0.3.8**.
 Коды AU: тип `aufx`, subtype `MnTn`, manufacturer `MnML`. Bundle id `com.moonmusiclabel.moontune`.
 
 ## Сборка и релизы
@@ -116,6 +116,16 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
   (`mergeNotes (..., keepEdited)`, тест в EditingTests).
 - Диагностика ARA-импорта: в логе частоты/каналы/позиции/корреляция L-R, звук события `MoonTune-ARA-event<k>.wav`.
 - RealFileCheck: `MOONTUNE_REAL_ONLY_ANALYSIS_AT=<с>` (анализ на позиции в песне), `MOONTUNE_REAL_LAG_BIAS`.
+
+## Что вошло в 0.3.8
+- Windows: окно плагина рисуется через GDI, а не Direct2D (`useGdiRendererOnWindows` в PluginEditor). В Fender
+  экран отставал на один клик (кнопки «не переключались», ноты появлялись только после сворачивания окна):
+  Direct2D в JUCE 8.0.10 рисует от vblank-потока, а не по WM_PAINT (в JUCE исправлено позже).
+  Проверено Claude через управление компьютером пользователя (Windows, Fender Studio Pro 8, проект «Гагик Занавес2»).
+- В лог ARA добавлено «host transport control yes/no» — клик по пустой сетке в Fender не двигал курсор.
+- 0.3.7 в Fender проверена: 422 ноты, октавных ошибок на тактах 9–52 нет.
+- CI: macOS на `macos-15-intel` (arm64-раннеры GitHub были без мощностей); на Mac однажды был SegFault в тестах
+  (не повторился) — при падении CI запускает тесты под lldb и печатает стек.
 
 ## Fender «Edit with» (не решено)
 Лог 0.3.4 на Windows: ARA в Fender работает полностью через инсерт (все роли, регион, доступ к аудио,

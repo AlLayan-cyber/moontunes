@@ -48,6 +48,48 @@ struct UiLog
                           + " " + line + "\n", false, false, "\n");
     }
 
+    // JUCE's view of the mouse: what each pointer source thinks is pressed and under it, and modal state.
+    static juce::String mouseSourcesState()
+    {
+        juce::String s;
+        for (auto& ms : juce::Desktop::getInstance().getMouseSources())
+        {
+            const auto type = ms.getType() == juce::MouseInputSource::InputSourceType::mouse ? "mouse"
+                            : ms.getType() == juce::MouseInputSource::InputSourceType::touch ? "touch" : "pen";
+            s << " [" << type << ms.getIndex() << (ms.isDragging() ? " DRAGGING" : " up")
+              << " at " << ms.getScreenPosition().toString() << " over " << describe (ms.getComponentUnderMouse()) << "]";
+        }
+        s << " modal " << juce::Component::getNumCurrentlyModalComponents();
+        if (auto* m = juce::Component::getCurrentlyModalComponent())
+            s << " (" << describe (m) << ")";
+        s << ", mods down " << (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown() ? "yes" : "no");
+        return s;
+    }
+
+    // Where JUCE would deliver a click at a point given in the peer's client area (physical pixels).
+    static juce::String peerHitState (juce::ComponentPeer& peer, juce::Point<int> clientPhysical, juce::Point<int> clientSizePhysical)
+    {
+        auto& comp = peer.getComponent();
+        const auto scale = peer.getPlatformScaleFactor();
+        const auto local = clientPhysical.toFloat() / (float) scale;
+        juce::String s;
+        s << "peer comp " << describe (&comp) << " bounds " << comp.getBounds().toString()
+          << ", peer bounds " << peer.getBounds().toString()
+          << ", client " << clientSizePhysical.toString() << " px, platform scale " << scale
+          << ", desktop scale " << juce::Desktop::getInstance().getGlobalScaleFactor()
+          << ", transform " << (comp.getTransform().isIdentity() ? "none" : "yes")
+          << "; click local " << local.toString()
+          << (comp.contains (local) ? " inside" : " OUTSIDE")
+          << ", component there " << describe (comp.getComponentAt (local));
+        if (comp.getNumChildComponents() > 0)
+        {
+            auto* first = comp.getChildComponent (0);
+            s << ", child0 " << describe (first) << " bounds " << first->getBounds().toString()
+              << (first->getTransform().isIdentity() ? "" : " transformed");
+        }
+        return s;
+    }
+
     static juce::String describe (const juce::Component* c)
     {
         if (c == nullptr)

@@ -48,6 +48,33 @@ namespace
         UiLog::write (s);
     }
 
+    juce::ComponentPeer* peerFor (HWND h)
+    {
+        for (int i = juce::Desktop::getInstance().getNumComponents(); --i >= 0;)
+            if (auto* c = juce::Desktop::getInstance().getComponent (i))
+                if (auto* peer = c->getPeer())
+                    if ((HWND) peer->getNativeHandle() == h)
+                        return peer;
+        return nullptr;
+    }
+
+    // Before JUCE handles a button message: where JUCE would deliver it and the pointer state;
+    // after it (posted, so it runs once the message is handled): the pointer state again.
+    void logJuceState (const char* what, HWND h, LPARAM lParam)
+    {
+        if (auto* peer = peerFor (h))
+        {
+            RECT rc {};
+            GetClientRect (h, &rc);
+            UiLog::write (juce::String ("  before ") + what + ": "
+                          + UiLog::peerHitState (*peer, { (int) (short) LOWORD (lParam), (int) (short) HIWORD (lParam) },
+                                                 { (int) (rc.right - rc.left), (int) (rc.bottom - rc.top) })
+                          + ";" + UiLog::mouseSourcesState());
+            juce::String tag (what);
+            juce::MessageManager::callAsync ([tag] { UiLog::write ("  after " + tag + ":" + UiLog::mouseSourcesState()); });
+        }
+    }
+
     LRESULT CALLBACK getMsgProc (int code, WPARAM wParam, LPARAM lParam)
     {
         if (code == HC_ACTION && wParam == PM_REMOVE)
@@ -55,8 +82,8 @@ namespace
             const auto* m = reinterpret_cast<const MSG*> (lParam);
             switch (m->message)
             {
-                case WM_LBUTTONDOWN:   logMessage ("WM_LBUTTONDOWN", m->hwnd, m->lParam, true); break;
-                case WM_LBUTTONUP:     logMessage ("WM_LBUTTONUP", m->hwnd, m->lParam, true); break;
+                case WM_LBUTTONDOWN:   logMessage ("WM_LBUTTONDOWN", m->hwnd, m->lParam, true); logJuceState ("down", m->hwnd, m->lParam); break;
+                case WM_LBUTTONUP:     logMessage ("WM_LBUTTONUP", m->hwnd, m->lParam, true); logJuceState ("up", m->hwnd, m->lParam); break;
                 case WM_LBUTTONDBLCLK: logMessage ("WM_LBUTTONDBLCLK", m->hwnd, m->lParam, true); break;
                 case WM_RBUTTONDOWN:   logMessage ("WM_RBUTTONDOWN", m->hwnd, m->lParam, true); break;
                #ifdef WM_POINTERDOWN

@@ -165,8 +165,15 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
 
 private:
+    // Hold S: scissors only while the key is held (cut, release, back to the previous tool);
+    // a short tap switches to the scissors and stays.
+    bool splitHeld = false;
+    bool splitUsedWhileHeld = false;
+    Tool toolBeforeSplitHold = Tool::edit;
+    double splitHoldStartMs = 0.0;
     enum class Drag { none, pan, pending, pitch, time, startEdge, endEdge, lasso, modHandle, driftHandle, gain,
                       tiltHandle, transitionHandle, pencil };
     juce::Point<float> pencilLast;             // last pencil point (output seconds, MIDI pitch)
@@ -191,6 +198,10 @@ private:
     std::shared_ptr<const std::vector<RefNote>> referenceNotes;
     void paintNoise (juce::Graphics&, juce::Rectangle<int> area);
     void paintNoteShape (juce::Graphics&, const Note&, juce::Colour, bool selected);
+    // The pitch line of a note as it will sound, glides into and out of its neighbours included
+    // (same rule as the renderer), as points on screen; split where the voice is unvoiced.
+    std::vector<std::vector<juce::Point<float>>> heardPitchLine (const Note&) const;
+    void neighbourNotes (const Note&, const Note*& prev, const Note*& next) const;
     void paintPitchRuler (juce::Graphics&, juce::Rectangle<int> area);
     void paintTimeRuler (juce::Graphics&, juce::Rectangle<int> area);
     void paintDragInfo (juce::Graphics&);

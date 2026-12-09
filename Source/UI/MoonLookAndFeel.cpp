@@ -110,4 +110,36 @@ void MoonLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wid
     g.drawLine ({ base, tip }, juce::jmax (1.5f, track * 0.6f));
 }
 
+namespace
+{
+    juce::TextLayout tooltipLayout (const juce::String& text, float width)
+    {
+        juce::AttributedString a;
+        a.setJustification (juce::Justification::topLeft);
+        a.append (text, juce::Font (juce::FontOptions (11.0f)), Colours::textDim.brighter (0.25f));
+        juce::TextLayout tl;
+        tl.createLayoutWithBalancedLineLengths (a, width);
+        return tl;
+    }
+}
+
+juce::Rectangle<int> MoonLookAndFeel::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos, juce::Rectangle<int> parentArea)
+{
+    const auto tl = tooltipLayout (tipText, 300.0f);
+    const int w = (int) std::ceil (tl.getWidth()) + 12, h = (int) std::ceil (tl.getHeight()) + 8;
+    return juce::Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 8) : screenPos.x + 12,
+                                 screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 8) : screenPos.y + 16,
+                                 w, h).constrainedWithin (parentArea);
+}
+
+void MoonLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height)
+{
+    const juce::Rectangle<float> r (0.0f, 0.0f, (float) width, (float) height);
+    g.setColour (Colours::background.withAlpha (0.92f));
+    g.fillRoundedRectangle (r, 3.0f);
+    g.setColour (Colours::gridLineC);
+    g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 1.0f);
+    tooltipLayout (text, 300.0f).draw (g, r.reduced (6.0f, 4.0f));
+}
+
 } // namespace moontune

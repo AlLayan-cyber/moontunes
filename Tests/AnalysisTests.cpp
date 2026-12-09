@@ -288,6 +288,25 @@ public:
             expectEquals ((int) r.notes.size(), 3);
         }
 
+        beginTest ("Breath right before a \"z\" (\"...zanaves\"): breath and consonant, not one long breath");
+        {
+            // Gagik, "Zanaves" (Fender): the inhale ran straight into the hiss of the "z"; averaged
+            // over the whole run it was marked as a breath.
+            const double sr = 48000.0;
+            auto audio = renderMelody ({ { 0.1, 0.6, 64 }, { 1.30, 1.8, 67 } }, sr, 2.0);
+            const float vowelRms = 0.1f;
+            addShapedNoise (audio, sr, 0.85, 1.14, vowelRms * 0.6f, { { 650, 2.0, 1.0 }, { 1300, 2.0, 0.8 }, { 2600, 2.5, 0.3 } }, 31);   // loud inhale
+            addShapedNoise (audio, sr, 1.14, 1.30, vowelRms * 0.5f, { { 6500, 1.0, 1.0 }, { 9000, 1.5, 0.5 } }, 32);                       // "z" hiss
+            const auto r = VocalAnalyzer::analyseBuffer (audio.data(), (int) audio.size(), sr);
+            auto kindAt = [&r] (double t)
+            {
+                for (const auto& nz : r.noise) if (t >= nz.startSeconds && t <= nz.endSeconds) return nz.kind;
+                return -1;
+            };
+            expectEquals (kindAt (0.98), (int) NoiseRegion::breath, "inhale");
+            expectEquals (kindAt (1.22), (int) NoiseRegion::sibilant, "z");
+        }
+
         beginTest ("\"sh\" and \"s\" are consonants, a real-sounding inhale is a breath");
         {
             const double sr = 48000.0;

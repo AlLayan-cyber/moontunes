@@ -86,7 +86,10 @@ private:
         }
     } repaintPump { *this };
 
-    UiEventLogger uiLogger { *this };   // MoonTune-UI.log: clicks and focus (see UiLog.h)
+    UiEventLogger uiLogger { *this };
+    // Hover hints for the buttons and knobs (without a tooltip window JUCE never shows them); a
+    // child of the editor so it lives inside the plug-in window in every host.
+    juce::TooltipWindow tooltipWindow { this, 600 };   // MoonTune-UI.log: clicks and focus (see UiLog.h)
 
     juce::TextButton recButton { "REC" }, clearButton { "CLEAR" }, undoButton { "UNDO" }, redoButton { "REDO" },
                      keyButton { "ANALYZE KEY" }, correctButton { "CORRECT PITCH" };
@@ -115,6 +118,7 @@ private:
     juce::TextButton playButton { "PLAY" }, breathButton { "BREATH" };
     double locator = -1.0;          // play-from marker set by a ruler click (-1 = play from the DAW cursor)
     double locatorHostPos = -1.0;   // DAW cursor when the marker was set
+    double playStartSeconds = -1.0; // where Space / PLAY last started the DAW (Stop goes back there)
     double lastPlayheadForLocator = -1.0;
     void playFrom (double seconds);
     void togglePlay();

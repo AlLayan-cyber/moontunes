@@ -136,6 +136,14 @@ public:
     // Output pitch curve of a note as it will sound (for drawing), in MIDI note numbers.
     // Samples one value per analysis frame of the note's source range; NaN where unvoiced.
     static std::vector<float> notePitchCurve (const Note&, const AnalysisResult&, const RenderOptions&);
+
+    // Pitch move of a note at an output time, in cents (its edit plus the scale correction).
+    static float noteOffsetCents (const Note&, double outTime, const RenderOptions&);
+
+    // The glide between two neighbouring notes exactly as rendered: the move goes from note a's
+    // to note b's over b's transition time, centred between them (raised cosine). Returns false
+    // when the notes are too far apart to be joined (> 0.6 s); otherwise the glide's span.
+    static bool transitionSpan (const Note& a, const Note& b, double hopSeconds, double& from, double& to);
 };
 
 } // namespace moontune

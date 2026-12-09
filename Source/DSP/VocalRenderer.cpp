@@ -677,6 +677,24 @@ bool VocalRenderer::needsRender (const std::vector<Note>& notes, const RenderOpt
     return false;
 }
 
+float VocalRenderer::noteOffsetCents (const Note& n, double outTime, const RenderOptions& o)
+{
+    return offsetCents (n, outTime, o);
+}
+
+bool VocalRenderer::transitionSpan (const Note& a, const Note& b, double hopSeconds, double& from, double& to)
+{
+    const double gap = b.outStart() - a.outEnd();
+    if (gap > 0.6)
+        return false;
+    const double T = (b.transitionMs >= 0.0f ? b.transitionMs : 45.0f) / 1000.0;
+    const double c = 0.5 * (a.outEnd() + b.outStart());
+    const double h = std::max ({ 0.5 * T, 0.5 * std::max (0.0, gap), 0.5 * hopSeconds });
+    from = c - h;
+    to = c + h;
+    return true;
+}
+
 std::vector<float> VocalRenderer::notePitchCurve (const Note& n, const AnalysisResult& a, const RenderOptions& o)
 {
     int f0 = 0;
@@ -889,12 +907,10 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
         {
             const Note* a = rn[i - 1];
             const Note* b = rn[i];
-            const double gap = b->outStart() - a->outEnd();
-            if (gap > 0.6)
+            double from = 0.0, to = 0.0;
+            if (! transitionSpan (*a, *b, hop, from, to))
                 continue;
-            const double T = (b->transitionMs >= 0.0f ? b->transitionMs : 45.0f) / 1000.0;
-            const double c = 0.5 * (a->outEnd() + b->outStart());
-            const double h = std::max ({ 0.5 * T, 0.5 * std::max (0.0, gap), 0.5 * hop });
+            const double c = 0.5 * (from + to), h = 0.5 * (to - from);
             const float va = offsetCents (*a, a->outEnd(), options), vb = offsetCents (*b, b->outStart(), options);
             const int ka = std::max (0, (int) std::floor ((c - h) / hop) - k0), kb = std::min (K - 1, (int) std::ceil ((c + h) / hop) - k0);
             for (int k = ka; k <= kb; ++k)

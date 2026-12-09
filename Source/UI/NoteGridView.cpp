@@ -643,6 +643,68 @@ void NoteGridView::paintNoise (juce::Graphics& g, juce::Rectangle<int> area)
     }
 }
 
+void NoteGridView::neighbourNotes (const Note& n, const Note*& prev, const Note*& next) const
+{
+    prev = next = nullptr;
+    for (const auto& o : notes)
+    {
+        if (! o.isNote() || o.id == n.id) continue;
+        if (o.outEnd() <= n.outStart() + 1.0e-6 && (prev == nullptr || o.outEnd() > prev->outEnd())) prev = &o;
+        if (o.outStart() >= n.outEnd() - 1.0e-6 && (next == nullptr || o.outStart() < next->outStart())) next = &o;
+    }
+}
+
+std::vector<std::vector<juce::Point<float>>> NoteGridView::heardPitchLine (const Note& n) const
+{
+    std::vector<std::vector<juce::Point<float>>> runs;
+    if (analysis == nullptr || analysis->frames.empty() || ! n.isNote())
+        return runs;
+    const double hop = analysis->hopSeconds;
+    const int f0 = std::max (0, analysis->frameIndexAt (n.startSeconds));
+    const int f1 = std::min ((int) analysis->frames.size() - 1, analysis->frameIndexAt (n.endSeconds));
+    const auto curve = VocalRenderer::notePitchCurve (n, *analysis, options);
+    const float octaveFix = 12.0f * std::round ((n.detectedPitch - VocalAnalyzer::centrePitch (*analysis, n.startSeconds, n.endSeconds, n.detectedPitch)) / 12.0f);
+    const double srcDur = std::max (1.0e-6, n.duration());
+    const double outDur = n.outEnd() - n.outStart();
+
+    // The renderer moves the pitch by the note's offset, gliding from the previous note's offset
+    // and to the next one's around the joints; the curve above carries the note's own offset.
+    const Note* prev = nullptr;
+    const Note* next = nullptr;
+    neighbourNotes (n, prev, next);
+    const float own = VocalRenderer::noteOffsetCents (n, n.outEnd(), options) / 100.0f;
+    double pFrom = 0, pTo = 0, nFrom = 0, nTo = 0;
+    const bool joinPrev = prev != nullptr && VocalRenderer::transitionSpan (*prev, n, hop, pFrom, pTo);
+    const bool joinNext = next != nullptr && VocalRenderer::transitionSpan (n, *next, hop, nFrom, nTo);
+    const float vPrev = joinPrev ? VocalRenderer::noteOffsetCents (*prev, prev->outEnd(), options) / 100.0f : own;
+    const float vNext = joinNext ? VocalRenderer::noteOffsetCents (*next, next->outStart(), options) / 100.0f : own;
+    auto rc = [] (double x) { x = juce::jlimit (0.0, 1.0, x); return (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * x)); };
+    auto offsetAt = [&] (double t)
+    {
+        if (joinPrev && t < pTo)  return vPrev + (own - vPrev) * rc ((t - pFrom) / (pTo - pFrom));
+        if (joinNext && t > nFrom) return own + (vNext - own) * rc ((t - nFrom) / (nTo - nFrom));
+        return own;
+    };
+
+    std::vector<juce::Point<float>> run;
+    for (size_t i = 0; i < curve.size(); ++i)
+    {
+        const int fi = f0 + (int) i;
+        if (fi > f1 || ! std::isfinite (curve[i]))
+        {
+            if (run.size() > 1) runs.push_back (std::move (run));
+            run.clear();
+            continue;
+        }
+        const double ts = juce::jlimit (n.startSeconds, n.endSeconds, fi * hop);
+        const double t = n.outStart() + (ts - n.startSeconds) * outDur / srcDur;
+        const float p = curve[i] - own + offsetAt (t) + octaveFix;
+        run.push_back ({ secondsToX (t), pitchToY (p) });
+    }
+    if (run.size() > 1) runs.push_back (std::move (run));
+    return runs;
+}
+
 void NoteGridView::paintNoteShape (juce::Graphics& g, const Note& n, juce::Colour colour, bool selected)
 {
     const auto box = noteBounds (n);
@@ -737,23 +799,17 @@ void NoteGridView::paintNoteShape (juce::Graphics& g, const Note& n, juce::Colou
         if (std::abs (n.formantCents) > 0.5f) { g.drawEllipse (mx, box.getY() + 2.0f, 4.0f, 4.0f, 1.0f); }
     }
 
-    // Pitch curve as it will sound (vibrato, drift and corrections included).
+    // Pitch curve as it will sound (vibrato, drift, corrections and the glides to the
+    // neighbouring notes included).
     const auto curve = VocalRenderer::notePitchCurve (n, *analysis, options);
     const float octaveFix = 12.0f * std::round ((n.detectedPitch - VocalAnalyzer::centrePitch (*analysis, n.startSeconds, n.endSeconds, n.detectedPitch)) / 12.0f);
     juce::Path path;
-    bool drawing = false;
-    for (size_t i = 0; i < curve.size(); ++i)
-    {
-        const int fi = f0 + (int) i;
-        if (fi > f1 || ! std::isfinite (curve[i]))
+    for (const auto& run : heardPitchLine (n))
+        for (size_t i = 0; i < run.size(); ++i)
         {
-            drawing = false;
-            continue;
+            if (i == 0) path.startNewSubPath (run[i]);
+            else path.lineTo (run[i]);
         }
-        const juce::Point<float> pt (xAt (fi), pitchToY (curve[i] + octaveFix));
-        if (drawing) path.lineTo (pt);
-        else { path.startNewSubPath (pt); drawing = true; }
-    }
     g.setColour (Colours::text.withAlpha (0.9f));
     g.strokePath (path, juce::PathStrokeType (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
@@ -834,41 +890,37 @@ void NoteGridView::paintNotes (juce::Graphics& g, juce::Rectangle<int> area)
         paintNoteShape (g, n, colour, selected);
     }
 
-    // One continuous pitch line: joints between neighbouring notes as the glide that is heard
-    // (raised cosine over the transition time).
+    // One continuous pitch line: where two neighbouring notes are joined (same rule as the
+    // renderer), their heard lines are bridged across the gap between them.
     if (analysis == nullptr || analysis->frames.empty())
         return;
-    auto endPitch = [this] (const Note& n, bool last)
-    {
-        const auto c = VocalRenderer::notePitchCurve (n, *analysis, options);
-        if (last) { for (auto it = c.rbegin(); it != c.rend(); ++it) if (std::isfinite (*it)) return *it; }
-        else      { for (float v : c) if (std::isfinite (v)) return v; }
-        return displayPitch (n);
-    };
     const Note* prev = nullptr;
     for (const auto& n : notes)
     {
         if (! n.isNote()) continue;
-        if (prev != nullptr && n.outStart() - prev->outEnd() <= 0.6 && n.outStart() >= prev->outEnd() - 1.0e-6
-            && std::max (prev->outEnd(), n.outStart()) >= visibleStart && std::min (prev->outEnd(), n.outStart()) <= visibleEnd)
+        double from = 0.0, to = 0.0;
+        if (prev != nullptr && n.outStart() >= prev->outEnd() - 1.0e-6
+            && VocalRenderer::transitionSpan (*prev, n, analysis->hopSeconds, from, to)
+            && std::max (prev->outEnd(), n.outStart()) >= visibleStart - 0.6 && std::min (prev->outEnd(), n.outStart()) <= visibleEnd + 0.6)
         {
-            const double T = (n.transitionMs >= 0.0f ? n.transitionMs : 45.0f) / 1000.0;
-            const double c = 0.5 * (prev->outEnd() + n.outStart());
-            const double h = std::max (0.5 * T, 0.5 * (n.outStart() - prev->outEnd()));
-            const double t0 = std::max (prev->outStart(), c - h), t1 = std::min (n.outEnd(), c + h);
-            const float p0 = endPitch (*prev, true), p1 = endPitch (n, false);
-            juce::Path joint;
-            const int steps = 16;
-            for (int i = 0; i <= steps; ++i)
+            const auto a = heardPitchLine (*prev);
+            const auto b = heardPitchLine (n);
+            if (! a.empty() && ! b.empty())
             {
-                const double x = (double) i / steps;
-                const double t = t0 + (t1 - t0) * x;
-                const float p = p0 + (p1 - p0) * (float) (0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * x));
-                const juce::Point<float> pt (secondsToX (t), pitchToY (p));
-                if (i == 0) joint.startNewSubPath (pt); else joint.lineTo (pt);
+                const auto p0 = a.back().back();
+                const auto p1 = b.front().front();
+                juce::Path joint;
+                const int steps = 12;
+                for (int i = 0; i <= steps; ++i)
+                {
+                    const float x = (float) i / steps;
+                    const float y = p0.y + (p1.y - p0.y) * (0.5f - 0.5f * std::cos (juce::MathConstants<float>::pi * x));
+                    const juce::Point<float> pt (p0.x + (p1.x - p0.x) * x, y);
+                    if (i == 0) joint.startNewSubPath (pt); else joint.lineTo (pt);
+                }
+                g.setColour (Colours::text.withAlpha (breathMode ? 0.3f : 0.7f));
+                g.strokePath (joint, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
-            g.setColour (Colours::text.withAlpha (breathMode ? 0.3f : 0.7f));
-            g.strokePath (joint, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
         prev = &n;
     }
@@ -1354,6 +1406,8 @@ void NoteGridView::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (tool == Tool::split && splitHeld)
+        splitUsedWhileHeld = true;
     if (! e.mods.isPopupMenu() && index >= 0 && tool == Tool::split)
     {
         const auto& n = notes[(size_t) index];
@@ -1708,6 +1762,23 @@ void NoteGridView::mouseDoubleClick (const juce::MouseEvent& e)
     snapSelectionToNearest();
 }
 
+bool NoteGridView::keyStateChanged (bool isKeyDown)
+{
+    if (! isKeyDown && splitHeld && ! juce::KeyPress::isKeyCurrentlyDown ('S') && ! juce::KeyPress::isKeyCurrentlyDown (0x44B))
+    {
+        splitHeld = false;
+        // Held (or used for a cut while held): back to the tool from before. A short tap keeps it.
+        const bool held = juce::Time::getMillisecondCounterHiRes() - splitHoldStartMs > 350.0;
+        if ((held || splitUsedWhileHeld) && tool == Tool::split && toolBeforeSplitHold != Tool::split)
+        {
+            setTool (toolBeforeSplitHold);
+            if (onToolChanged) onToolChanged (tool);
+        }
+        return true;
+    }
+    return false;
+}
+
 bool NoteGridView::keyPressed (const juce::KeyPress& key)
 {
     syncWithModel();
@@ -1744,11 +1815,36 @@ bool NoteGridView::keyPressed (const juce::KeyPress& key)
     }
     if (! mods.isAnyModifierKeyDown())
     {
-        const auto ch = juce::CharacterFunctions::toUpperCase (key.getTextCharacter());
-        const Tool t = ch == 'E' ? Tool::edit : ch == 'S' ? Tool::split : ch == 'G' ? Tool::gain
-                     : ch == 'P' ? Tool::pencil : tool;
-        if (t != tool || ch == 'E' || ch == 'S' || ch == 'G' || ch == 'P')
-            if (ch == 'E' || ch == 'S' || ch == 'G' || ch == 'P')
+        // By key, not by typed letter, so the shortcuts work with the Russian layout too (on macOS
+        // the key code follows the layout, so the Russian letters on the same keys count as well).
+        const int ch = [&key]
+        {
+            switch (key.getTextCharacter())
+            {
+                case 0x44B: case 0x42B: return (int) 'S';   // ы
+                case 0x443: case 0x423: return (int) 'E';   // у
+                case 0x43F: case 0x41F: return (int) 'G';   // п
+                case 0x437: case 0x417: return (int) 'P';   // з
+                default: break;
+            }
+            return key.getKeyCode();
+        }();
+        if (ch == 'S' || ch == 's')
+        {
+            if (splitHeld)
+                return true;   // auto-repeat while held
+            splitHeld = true;
+            splitUsedWhileHeld = false;
+            toolBeforeSplitHold = tool;
+            splitHoldStartMs = juce::Time::getMillisecondCounterHiRes();
+            setTool (Tool::split);
+            if (onToolChanged) onToolChanged (tool);
+            return true;
+        }
+        const Tool t = (ch == 'E' || ch == 'e') ? Tool::edit : (ch == 'G' || ch == 'g') ? Tool::gain
+                     : (ch == 'P' || ch == 'p') ? Tool::pencil : tool;
+        if (t != tool || ch == 'E' || ch == 'e')
+            if (ch == 'E' || ch == 'e' || ch == 'G' || ch == 'g' || ch == 'P' || ch == 'p')
             {
                 setTool (t);
                 if (onToolChanged) onToolChanged (tool);

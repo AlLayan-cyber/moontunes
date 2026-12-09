@@ -217,14 +217,13 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
         b->setClickingTogglesState (false);
         addAndMakeVisible (*b);
     }
-    editToolButton.setTooltip ("Edit tool (E): drag notes for pitch and time, edges for length, handles for vibrato / drift");
-    splitToolButton.setTooltip ("Scissors (S): click a note where it should be cut in two");
-    gainToolButton.setTooltip ("Gain tool (G): drag a note up / down to make it louder / quieter (Ctrl: fine)");
+    editToolButton.setTooltip ("Edit  (E, or Esc from any tool)\nDrag a note: pitch and time. Drag an edge: length. Ctrl+drag: free pitch. Double-click: onto the nearest note.");
+    splitToolButton.setTooltip ("Scissors  (S)\nClick a note where it should be cut in two. Hold S: cut, release, back to Edit. Esc or E: back to Edit.");
+    gainToolButton.setTooltip ("Gain  (G)\nDrag a note up / down: louder / quieter (Ctrl: fine). Esc or E: back to Edit.");
     editToolButton.onClick = [this] { UiLog::write ("tool button clicked: EDIT"); setTool (NoteGridView::Tool::edit); };
     splitToolButton.onClick = [this] { UiLog::write ("tool button clicked: SPLIT"); setTool (NoteGridView::Tool::split); };
     gainToolButton.onClick = [this] { UiLog::write ("tool button clicked: GAIN"); setTool (NoteGridView::Tool::gain); };
-    pencilToolButton.setTooltip ("Pencil (P): draw the pitch curve over the notes, like Auto-Tune's graph mode. "
-                                 "Ctrl/Cmd+drag erases. Right-click an empty spot for all tools.");
+    pencilToolButton.setTooltip ("Pencil  (P)\nDraw the pitch curve over the notes. Ctrl+drag: erase. Esc or E: back to Edit.");
     pencilToolButton.onClick = [this] { UiLog::write ("tool button clicked: PENCIL"); setTool (NoteGridView::Tool::pencil); };
     editToolButton.setToggleState (true, juce::dontSendNotification);
     grid.onToolChanged = [this] (NoteGridView::Tool t) { setTool (t); };
@@ -235,9 +234,7 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
     };
 
     styleButton (playButton, Colours::accent);
-    playButton.setTooltip ("Play / stop from the marker (Space). Click the time ruler: move the marker; double-click: "
-                           "play from there; Alt+click a note: play from it. With ARA this drives the DAW; "
-                           "without ARA MoonTune plays the edited vocal itself.");
+    playButton.setTooltip ("Play / stop  (Space)\nStop returns to where playback started. Click the time ruler: new start position; double-click: play from there.");
     playButton.onClick = [this] { togglePlay(); };
     addAndMakeVisible (playButton);
     styleButton (breathButton, Colours::accent);
@@ -383,6 +380,7 @@ void MoonTuneAudioProcessorEditor::locate (double seconds)
 
 void MoonTuneAudioProcessorEditor::playFrom (double seconds)
 {
+    playStartSeconds = seconds;
     locator = seconds;
     locatorHostPos = seconds;
     grid.setLocator (seconds);
@@ -403,10 +401,22 @@ void MoonTuneAudioProcessorEditor::togglePlay()
     if (processor.canControlHost())
     {
         // Space / PLAY: from the ruler marker if one is set, otherwise from where the DAW cursor
-        // already is (the cursor is never moved to the start).
-        if (processor.isHostPlaying()) processor.requestHostStop();
+        // is. Stop goes back to where playback started (like Melodyne and "return to start" in a
+        // DAW): the next Space plays the same place again. A click on the time ruler sets a new
+        // start position.
+        if (processor.isHostPlaying())
+        {
+            processor.requestHostStop();
+            if (playStartSeconds >= 0.0)
+            {
+                locator = locatorHostPos = playStartSeconds;
+                grid.setLocator (playStartSeconds);
+                processor.requestHostLocate (playStartSeconds);
+            }
+        }
         else
         {
+            playStartSeconds = locator >= 0.0 ? locator : processor.getPlayheadSeconds();
             if (locator >= 0.0) processor.requestHostLocate (locator);
             processor.requestHostPlay();
         }

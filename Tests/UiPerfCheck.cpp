@@ -74,6 +74,58 @@ public:
             juce::Thread::sleep (20);
         logMessage ("notes: " + juce::String (p.getNoteModel().size()));
 
+        // Snapshot (developer check): MOONTUNE_UI_SNAPSHOT=<png> [MOONTUNE_UI_AT=<s>] [MOONTUNE_UI_SECONDS=<visible s>]
+        // [MOONTUNE_UI_SHIFT=<cents for every second note>] [MOONTUNE_UI_TRANSITION=<ms for every note>].
+        if (const char* shot = std::getenv ("MOONTUNE_UI_SNAPSHOT"))
+        {
+            auto env = [] (const char* k, double d) { const char* v = std::getenv (k); return v != nullptr ? std::atof (v) : d; };
+            auto ns = p.getNoteModel().getSnapshot();
+            int idx = 0;
+            for (auto& n : ns)
+                if (n.isNote())
+                {
+                    if ((idx++ % 2) == 1) n.pitchShiftCents = (float) env ("MOONTUNE_UI_SHIFT", 0.0);
+                    if (std::getenv ("MOONTUNE_UI_TRANSITION") != nullptr) n.transitionMs = (float) env ("MOONTUNE_UI_TRANSITION", 45.0);
+                }
+            p.getNoteModel().replaceAll (ns);
+            auto snap = std::make_unique<MoonTuneAudioProcessorEditor> (p);
+            snap->setSize (1600, 900);
+            ((juce::Timer&) *snap).timerCallback();
+            std::function<NoteGridView* (juce::Component&)> findGrid = [&] (juce::Component& c) -> NoteGridView*
+            {
+                if (auto* gv = dynamic_cast<NoteGridView*> (&c)) return gv;
+                for (auto* ch : c.getChildren()) if (auto* r = findGrid (*ch)) return r;
+                return nullptr;
+            };
+            if (auto* gv = findGrid (*snap))
+            {
+                auto v = gv->getView();
+                v.startSeconds = env ("MOONTUNE_UI_AT", 0.0);
+                v.pixelsPerSecond = gv->getWidth() / env ("MOONTUNE_UI_SECONDS", 3.0);
+                std::vector<float> ps;
+                for (const auto& n : ns)
+                    if (n.isNote() && n.outEnd() > v.startSeconds && n.outStart() < v.startSeconds + env ("MOONTUNE_UI_SECONDS", 3.0))
+                        ps.push_back (n.editedPitch());
+                if (! ps.empty())
+                {
+                    std::sort (ps.begin(), ps.end());
+                    v.pixelsPerSemitone = 18.0f;
+                    v.topPitch = ps[ps.size() / 2] + 0.5f * (float) gv->getHeight() / v.pixelsPerSemitone;
+                }
+                gv->setView (v);
+            }
+            ((juce::Timer&) *snap).timerCallback();
+            juce::Image im (juce::Image::ARGB, snap->getWidth(), snap->getHeight(), true);
+            { juce::Graphics g (im); snap->paintEntireComponent (g, true); }
+            juce::File out (shot);
+            out.deleteFile();
+            juce::FileOutputStream os (out);
+            juce::PNGImageFormat().writeImageToStream (im, os);
+            logMessage ("snapshot written: " + out.getFullPathName());
+            expect (true);
+            return;
+        }
+
         auto ed = std::make_unique<MoonTuneAudioProcessorEditor> (p);
         ed->setSize (1600, 900);
         auto& timer = (juce::Timer&) *ed;   // C-style cast reaches the private base (test only)

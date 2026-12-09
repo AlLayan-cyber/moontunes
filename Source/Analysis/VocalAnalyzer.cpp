@@ -301,6 +301,37 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
         }
     }
     const int minNoise = std::max (1, (int) std::lround (0.015 / hop));
+
+    // Classifies frames [a, b) of one unvoiced run.
+    auto classify = [&] (int a, int b)
+    {
+        NoiseRegion nz { std::max (0.0, (a - 0.5) * hop), (b - 0.5) * hop, NoiseRegion::breath };
+        double eSum = 0.0, hfSum = 0.0, midSum = 0.0;
+        float peak = -120.0f;
+        for (int k = a; k < b; ++k)
+        {
+            const auto& f = result.frames[(size_t) k];
+            const double e = std::pow (10.0, f.levelDb / 10.0);
+            eSum += e; hfSum += e * f.hfRatio; midSum += e * f.midHfRatio;
+            peak = std::max (peak, f.levelDb);
+        }
+        const double hf = eSum > 0.0 ? hfSum / eSum : 0.0;
+        const double mid = eSum > 0.0 ? midSum / eSum : 0.0;
+        const double meanDb = eSum > 0.0 ? 10.0 * std::log10 (eSum / (double) (b - a)) : -120.0;
+        const bool fricative = hf >= 0.4 || mid >= 0.85 || (mid >= 0.7 && meanDb > voicedRef - 18.0);
+        float before = -120.0f;
+        for (int k = std::max (0, a - 4); k < a; ++k) before = std::max (before, result.frames[(size_t) k].levelDb);
+        const double dur = nz.endSeconds - nz.startSeconds;
+        const bool burst = dur <= 0.06 && (before < peak - 10.0f || a == 0 || result.frames[(size_t) a - 1].cls == FrameClass::Silence);
+        if (burst && hf < 0.6 && ! (mid >= 0.85 && dur > 0.035))
+            nz.kind = NoiseRegion::plosive;      // short burst after a closure: k / t / p
+        else if (fricative)
+            nz.kind = NoiseRegion::sibilant;     // s / ts / sh / ch / z
+        else if (dur < 0.08)
+            nz.kind = NoiseRegion::plosive;
+        result.noise.push_back (nz);
+    };
+
     for (int i = 0; i < numFrames;)
     {
         if (result.frames[(size_t) i].cls != FrameClass::Unvoiced) { ++i; continue; }
@@ -309,31 +340,39 @@ AnalysisResult VocalAnalyzer::run (const std::function<void (juce::int64, float*
             ++j;
         if (j - i >= minNoise)
         {
-            NoiseRegion nz { std::max (0.0, (i - 0.5) * hop), (j - 0.5) * hop, NoiseRegion::breath };
-            double eSum = 0.0, hfSum = 0.0, midSum = 0.0;
-            float peak = -120.0f;
-            for (int k = i; k < j; ++k)
+            // One unvoiced run can hold two sounds: a breath right before the hiss of a consonant
+            // ("...breath + z" at the start of "zanaves"). Averaged together the hiss was lost and
+            // the whole run was marked as a breath, so the run is split where the frames change
+            // from hiss (energy above 4 kHz, or nearly all above 1.5 kHz) to the rest; pieces
+            // too short to be a sound of their own join their neighbour.
+            auto hiss = [&] (int k) { const auto& f = result.frames[(size_t) k]; return f.hfRatio >= 0.5f || f.midHfRatio >= 0.85f; };
+            std::vector<std::pair<int, int>> parts;
+            for (int k = i; k < j;)
             {
-                const auto& f = result.frames[(size_t) k];
-                const double e = std::pow (10.0, f.levelDb / 10.0);
-                eSum += e; hfSum += e * f.hfRatio; midSum += e * f.midHfRatio;
-                peak = std::max (peak, f.levelDb);
+                int e = k;
+                while (e < j && hiss (e) == hiss (k)) ++e;
+                parts.push_back ({ k, e });
+                k = e;
             }
-            const double hf = eSum > 0.0 ? hfSum / eSum : 0.0;
-            const double mid = eSum > 0.0 ? midSum / eSum : 0.0;
-            const double meanDb = eSum > 0.0 ? 10.0 * std::log10 (eSum / (double) (j - i)) : -120.0;
-            const bool fricative = hf >= 0.4 || mid >= 0.85 || (mid >= 0.7 && meanDb > voicedRef - 18.0);
-            float before = -120.0f;
-            for (int k = std::max (0, i - 4); k < i; ++k) before = std::max (before, result.frames[(size_t) k].levelDb);
-            const double dur = nz.endSeconds - nz.startSeconds;
-            const bool burst = dur <= 0.06 && (before < peak - 10.0f || i == 0 || result.frames[(size_t) i - 1].cls == FrameClass::Silence);
-            if (burst && hf < 0.6 && ! (mid >= 0.85 && dur > 0.035))
-                nz.kind = NoiseRegion::plosive;      // short burst after a closure: k / t / p
-            else if (fricative)
-                nz.kind = NoiseRegion::sibilant;     // s / ts / sh / ch
-            else if (dur < 0.08)
-                nz.kind = NoiseRegion::plosive;
-            result.noise.push_back (nz);
+            // A breath piece must last 80 ms to stand on its own (shorter non-hiss pieces next to a
+            // hiss are its onset, decay or a stop consonant before it); shorter ones are the edges of the
+            // hiss (its onset and decay) and stay with it.
+            const int minBreathPart = std::max (minNoise, (int) std::lround (0.08 / hop));
+            for (bool merged = true; merged && parts.size() > 1;)
+            {
+                merged = false;
+                for (size_t p = 0; p < parts.size(); ++p)
+                    if (parts[p].second - parts[p].first < (hiss (parts[p].first) ? minNoise : minBreathPart))
+                    {
+                        if (p + 1 < parts.size()) parts[p + 1].first = parts[p].first;   // join the next piece
+                        else parts[p - 1].second = parts[p].second;                      // or the previous one
+                        parts.erase (parts.begin() + (long) p);
+                        merged = true;
+                        break;
+                    }
+            }
+            for (const auto& [a, b] : parts)
+                classify (a, b);
         }
         i = j;
     }

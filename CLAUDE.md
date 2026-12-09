@@ -19,7 +19,7 @@
   «Read and write», иначе релиз не создастся.
 
 ## Как работаем дальше
-Рабочая ветка — `main` (выпущена 0.3.12). Новые правки до «собирай» держи в отдельной ветке `wip/...`
+Рабочая ветка — `main` (выпущена 0.3.13). Новые правки до «собирай» держи в отдельной ветке `wip/...`
 и пушь с `[skip ci]`; по «собирай» — влить в `main`, поднять `VERSION` в CMakeLists.txt, push в `main`
 → CI соберёт и выложит установщики в Releases `latest`.
 
@@ -36,7 +36,7 @@
 
 ## Продукт
 MoonTune — редактор вокала в духе Melodyne. VST3 (Windows, macOS), AU (macOS), **ARA 2**.
-C++20, JUCE 8.0.15, CMake, ARA SDK 2.3.0 (FetchContent). Версия сейчас **0.3.12**.
+C++20, JUCE 8.0.15, CMake, ARA SDK 2.3.0 (FetchContent). Версия сейчас **0.3.13**.
 Коды AU: тип `aufx`, subtype `MnTn`, manufacturer `MnML`. Bundle id `com.moonmusiclabel.moontune`.
 
 ## Сборка и релизы
@@ -180,7 +180,7 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
   с оригиналом бит в бит (−240 дБ), без сдвига разность оставляет верх (8–20 кГц корр. 0.26) — это и слышно
   при развороте фазы. Событие начинается между сэмплами (27.5474646 доли, 120 BPM → сэмпл 661139.15);
   JUCE getSampleRange() округляет к ближайшему (661139), Fender и Melodyne ставят с первого сэмпла после (661140).
-- Исправление (ветка wip/ara-offset): `Source/ARA/AraTiming.h` firstSampleAtOrAfter (ceil с допуском), в pollAra
+- Исправление (0.3.13): `Source/ARA/AraTiming.h` firstSampleAtOrAfter (ceil с допуском), в pollAra
   начало/конец региона через него; тест «ARA timing».
 
 ## Fender «Edit with» (не решено)

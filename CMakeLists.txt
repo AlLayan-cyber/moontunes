@@ -30,10 +30,14 @@ if(MOONTUNE_JUCE_PATH)
     add_subdirectory(${MOONTUNE_JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
+    # Patch: on Windows a click that Windows delivered to the plug-in window was dropped when
+    # WindowFromPoint named another (input-transparent) window at that point - Fender Studio Pro.
     FetchContent_Declare(JUCE
         GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
         GIT_TAG        8.0.15
-        GIT_SHALLOW    ON)
+        GIT_SHALLOW    ON
+        PATCH_COMMAND  ${CMAKE_COMMAND} -DPATCH_FILE=${CMAKE_CURRENT_SOURCE_DIR}/patches/juce-8.0.15-mouse-hit-test.patch
+                       -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply-patch.cmake)
     FetchContent_MakeAvailable(JUCE)
 endif()
 

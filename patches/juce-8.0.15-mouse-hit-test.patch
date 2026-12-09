@@ -1,0 +1,39 @@
+diff --git a/modules/juce_gui_basics/native/juce_Windowing_windows.cpp b/modules/juce_gui_basics/native/juce_Windowing_windows.cpp
+index 98859c5..97c33da 100644
+--- a/modules/juce_gui_basics/native/juce_Windowing_windows.cpp
++++ b/modules/juce_gui_basics/native/juce_Windowing_windows.cpp
+@@ -1515,9 +1515,23 @@ public:
+         const auto screenPos = (localPhysical + getClientRectInScreen().getPosition().toFloat()).roundToInt();
+         const auto w = WindowFromPoint (D2DUtilities::toPOINT (screenPos));
+ 
++        // MoonTune patch: while Windows is delivering a mouse message to this window, the point is
++        // ours. WindowFromPoint can name a window that input passes through (a host's hidden or
++        // input-transparent panel over the plug-in, seen in Fender Studio Pro), and then JUCE found
++        // no component under the mouse and dropped the click.
++        if (currentMouseMessageWindow() == hwnd)
++            return true;
++
+         return w == hwnd || (trueIfInAChildWindow && (IsChild (hwnd, w) != 0));
+     }
+ 
++    // MoonTune patch: the window the current mouse message was sent to (UI thread only).
++    static HWND& currentMouseMessageWindow() noexcept
++    {
++        thread_local HWND h = nullptr;
++        return h;
++    }
++
+     OptionalBorderSize getFrameSizeIfPresent() const override
+     {
+         return ComponentPeer::OptionalBorderSize { getFrameSize() };
+@@ -3508,6 +3522,10 @@ private:
+         if (auto* peer = getOwnerOfWindow (h))
+         {
+             jassert (isValidPeer (peer));
++            // MoonTune patch: remember which window this mouse message was delivered to (see contains()).
++            const auto isMouseMessage = message >= WM_MOUSEFIRST && message <= WM_MOUSELAST
++                                     && message != WM_MOUSEWHEEL && message != WM_MOUSEHWHEEL;
++            const ScopedValueSetter<HWND> mouseWindow (currentMouseMessageWindow(), isMouseMessage ? h : currentMouseMessageWindow());
+             return peer->peerWindowProc (h, message, wParam, lParam);
+         }
+ 

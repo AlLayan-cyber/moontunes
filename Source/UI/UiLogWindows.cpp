@@ -70,6 +70,19 @@ namespace
                           + UiLog::peerHitState (*peer, { (int) (short) LOWORD (lParam), (int) (short) HIWORD (lParam) },
                                                  { (int) (rc.right - rc.left), (int) (rc.bottom - rc.top) })
                           + ";" + UiLog::mouseSourcesState());
+            // Which window Windows reports at that point (JUCE checks this before delivering a click).
+            POINT pt { (short) LOWORD (lParam), (short) HIWORD (lParam) };
+            ClientToScreen (h, &pt);
+            const HWND w = WindowFromPoint (pt);
+            wchar_t cls[128] = {};
+            GetClassNameW (w, cls, 127);
+            DWORD pid = 0;
+            GetWindowThreadProcessId (w, &pid);
+            juce::String rel = w == h ? "this window" : IsChild (h, w) ? "child" : IsChild (w, h) ? "ANCESTOR" : "OTHER";
+            UiLog::write (juce::String ("  window at point: ") + hwndInfo (w) + " class '" + juce::String (cls) + "' " + rel
+                          + ", same process " + (pid == GetCurrentProcessId() ? "yes" : "no")
+                          + ", visible " + (IsWindowVisible (w) ? "yes" : "no")
+                          + ", exstyle 0x" + juce::String::toHexString ((int) GetWindowLongW (w, GWL_EXSTYLE)));
             juce::String tag (what);
             juce::MessageManager::callAsync ([tag] { UiLog::write ("  after " + tag + ":" + UiLog::mouseSourcesState()); });
         }

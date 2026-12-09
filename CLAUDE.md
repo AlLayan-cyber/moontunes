@@ -5,7 +5,7 @@
 Читай этот файл целиком перед работой.
 
 ## Репозиторий
-Текущий репозиторий: **AlLayan-cyber/moontunes** (приватный; лимит минут GitHub Actions — macOS считается ×10).
+Текущий репозиторий: **AlLayan-cyber/moontunes** (публичный с 9 дек. 2026 — сборки GitHub бесплатны).
 Старый `alenlayangroup-lgtm/Moontunenew1` больше не используется (нет записи).
 
 ## Перенос в новый аккаунт (справка)
@@ -19,7 +19,7 @@
   «Read and write», иначе релиз не создастся.
 
 ## Как работаем дальше
-Рабочая ветка — `main` (выпущена 0.3.11). Новые правки до «собирай» держи в отдельной ветке `wip/...`
+Рабочая ветка — `main` (выпущена 0.3.12). Новые правки до «собирай» держи в отдельной ветке `wip/...`
 и пушь с `[skip ci]`; по «собирай» — влить в `main`, поднять `VERSION` в CMakeLists.txt, push в `main`
 → CI соберёт и выложит установщики в Releases `latest`.
 
@@ -36,7 +36,7 @@
 
 ## Продукт
 MoonTune — редактор вокала в духе Melodyne. VST3 (Windows, macOS), AU (macOS), **ARA 2**.
-C++20, JUCE 8.0.15, CMake, ARA SDK 2.3.0 (FetchContent). Версия сейчас **0.3.11**.
+C++20, JUCE 8.0.15, CMake, ARA SDK 2.3.0 (FetchContent). Версия сейчас **0.3.12**.
 Коды AU: тип `aufx`, subtype `MnTn`, manufacturer `MnML`. Bundle id `com.moonmusiclabel.moontune`.
 
 ## Сборка и релизы
@@ -166,7 +166,7 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
   `HWNDComponentPeer::contains` вызывает WindowFromPoint, а в этой точке Windows называет другое окно (Fender
   держит над плагином невидимое для мыши окно — сами клики Windows доставляет плагину). Тогда компонента под мышью
   нет и клик выброшен. В Fender проходят клики в левой части окна (x < ~500 логич.), правее — нет.
-- Исправление (ветка wip/click-fix): патч JUCE `patches/juce-8.0.15-mouse-hit-test.patch` (FetchContent
+- Исправление (0.3.12): патч JUCE `patches/juce-8.0.15-mouse-hit-test.patch` (FetchContent
   PATCH_COMMAND через `patches/apply-patch.cmake`, файл патча с CRLF, `-text` в .gitattributes): пока окно
   обрабатывает мышиное сообщение, адресованное ему Windows, точка считается своей. В лог добавлено, какое окно
   WindowFromPoint называет в точке клика (класс, предок/чужое, процесс, видимость, exstyle).

@@ -174,6 +174,15 @@ ARA-редакторы (в его Plugins-en.settings MoonTune записан т
   (сообщение «recent account payments have failed or your spending limit needs to be increased»). Установщик
   0.3.11 брали из артефакта сборки по прямой ссылке /actions/runs/<id>/artifacts/<id>.
 
+## «Высокие не те» (9 дек., экспорт пользователя MELODYNE.wav / MOON TUNE.wav, Fender, «For claude»)
+- MoonTune сам «с» не портит (офлайн: длина, шумность, хвост как у оригинала; EXP-011 в /home/claude/exp011).
+- Причина: весь выход MoonTune в Fender раньше на 1 сэмпл. После сдвига на 1 сэмпл нетронутые места совпадают
+  с оригиналом бит в бит (−240 дБ), без сдвига разность оставляет верх (8–20 кГц корр. 0.26) — это и слышно
+  при развороте фазы. Событие начинается между сэмплами (27.5474646 доли, 120 BPM → сэмпл 661139.15);
+  JUCE getSampleRange() округляет к ближайшему (661139), Fender и Melodyne ставят с первого сэмпла после (661140).
+- Исправление (ветка wip/ara-offset): `Source/ARA/AraTiming.h` firstSampleAtOrAfter (ceil с допуском), в pollAra
+  начало/конец региона через него; тест «ARA timing».
+
 ## Fender «Edit with» (не решено)
 Лог 0.3.4 на Windows: ARA в Fender работает полностью через инсерт (все роли, регион, доступ к аудио,
 хост спрашивает ноты). В «Edit with» MoonTune всё равно нет, хотя в Plugins-en.settings записан как

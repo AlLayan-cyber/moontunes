@@ -1015,3 +1015,29 @@ public:
 };
 
 static EditingTests editingTests;
+
+#include "ARA/AraTiming.h"
+
+// An ARA event that starts between two samples is laid out from the first sample at or after its
+// start, like the host and Melodyne do (Fender Studio Pro, event at 27.5474646 beats, 120 BPM:
+// MoonTune played one sample early, the null test against the original left the highs).
+class AraTimingTests final : public juce::UnitTest
+{
+public:
+    AraTimingTests() : juce::UnitTest ("ARA timing", "MoonTune") {}
+
+    void runTest() override
+    {
+        beginTest ("Region start between samples goes to the next sample");
+        const double start = 27.547464613927989063313361839391291141510009765625 * 60.0 / 120.0;   // seconds
+        expectEquals ((juce::int64) moontune::firstSampleAtOrAfter (start, 48000.0), (juce::int64) 661140);
+
+        beginTest ("Exact sample positions stay where they are");
+        expectEquals ((juce::int64) moontune::firstSampleAtOrAfter (661139.0 / 48000.0, 48000.0), (juce::int64) 661139);
+        expectEquals ((juce::int64) moontune::firstSampleAtOrAfter (10.0, 44100.0), (juce::int64) 441000);
+        expectEquals ((juce::int64) moontune::firstSampleAtOrAfter (0.0, 48000.0), (juce::int64) 0);
+        expectEquals ((juce::int64) moontune::firstSampleAtOrAfter (1.0 / 3.0, 48000.0), (juce::int64) 16000);
+    }
+};
+
+static AraTimingTests araTimingTests;

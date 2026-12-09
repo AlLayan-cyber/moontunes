@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "ARA/AraTiming.h"
 #include "ARA/AraLog.h"
 #include "Model/ReferenceRegistry.h"
 #include "PluginEditor.h"
@@ -595,12 +596,14 @@ void MoonTuneAudioProcessor::pollAra()
         AraRegion r;
         r.key = region;
         r.source = source;
-        const auto song = region->getSampleRange (currentSampleRate, juce::ARAPlaybackRegion::IncludeHeadAndTail::no);
-        r.songStart = std::max<juce::int64> (0, song.getStart());
-        r.songEnd = song.getEnd();
+        // First sample at or after the region's start, as the host lays events out (AraTiming.h).
+        const auto times = region->getTimeRange (juce::ARAPlaybackRegion::IncludeHeadAndTail::no);
+        const auto songStart = (juce::int64) firstSampleAtOrAfter (times.getStart(), currentSampleRate);
+        r.songStart = std::max<juce::int64> (0, songStart);
+        r.songEnd = (juce::int64) firstSampleAtOrAfter (times.getEnd(), currentSampleRate);
         r.sourceRate = source->getSampleRate();
         r.modStartPos = (double) region->getStartInAudioModificationSamples()
-                      + (double) (r.songStart - song.getStart()) * r.sourceRate / currentSampleRate;
+                      + (double) (r.songStart - songStart) * r.sourceRate / currentSampleRate;
         r.modStart = (juce::int64) std::llround (r.modStartPos);
         r.modEnd = region->getEndInAudioModificationSamples();
         r.sourceRate = source->getSampleRate();

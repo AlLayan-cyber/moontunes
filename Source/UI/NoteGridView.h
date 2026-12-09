@@ -120,6 +120,8 @@ public:
     std::function<void (int pitchClass)> onTogglePitchClass;               // pitch ruler right-click
     std::function<void()> onResetScaleEdits;
     std::function<void (double seconds)> onLocate;                         // click in the time ruler
+    std::function<void (double seconds)> onPlayOnce;     // double-click on empty space: play from there (start position kept)
+    std::function<void()> onStopPlayOnce;                // ...released after holding the double-click: stop
     std::function<void (double seconds)> onPlayFrom;                       // double-click in the ruler, Alt+click on a note
     std::function<void()> onTogglePlay;                                    // space bar
     void setLocator (double seconds);                                      // play-from marker in the ruler
@@ -170,6 +172,8 @@ public:
 private:
     // Hold S: scissors only while the key is held (cut, release, back to the previous tool);
     // a short tap switches to the scissors and stays.
+    bool playOnceHeld = false;          // double-click on empty space is held down
+    double playOnceDownMs = 0.0;
     bool splitHeld = false;
     bool splitUsedWhileHeld = false;
     Tool toolBeforeSplitHold = Tool::edit;

@@ -122,6 +122,8 @@ private:
     double lastPlayheadForLocator = -1.0;
     void playFrom (double seconds);
     void togglePlay();
+    void playOnce (double seconds);
+    void stopPlayOnce();
     void locate (double seconds);
     void setTool (NoteGridView::Tool);
     void updateWaveform();

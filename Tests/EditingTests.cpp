@@ -711,27 +711,43 @@ public:
             }
             grid.setTool (NoteGridView::Tool::edit);
 
-            // A click on empty grid puts the cursor there (edit tool, and from another tool, which
-            // also returns to Edit); a lasso drag does not.
+            // Like Melodyne: the start position is set only on the time ruler. A single click on
+            // empty grid does not move it (from another tool it returns to Edit); a double-click
+            // on empty grid plays once from there; held, it stops on release.
             {
-                double located = -1.0;
+                double located = -1.0, playedOnce = -1.0;
+                bool stopped = false;
                 grid.onLocate = [&] (double t) { located = t; };
+                grid.onPlayOnce = [&] (double t) { playedOnce = t; };
+                grid.onStopPlayOnce = [&] { stopped = true; };
                 const juce::Point<float> empty ((float) grid.secondsToX (3.0), grid.pitchToY (50.0f));
                 grid.mouseDown (mouse (grid, empty, empty));
                 grid.mouseUp (mouse (grid, empty, empty));
-                expectWithinAbsoluteError (located, 3.0, 0.01);
-                located = -1.0;
-                grid.mouseDown (mouse (grid, empty, empty));
-                grid.mouseDrag (mouse (grid, empty.translated (60.0f, 30.0f), empty));
-                grid.mouseUp (mouse (grid, empty.translated (60.0f, 30.0f), empty));
-                expectEquals (located, -1.0, "lasso does not move the cursor");
+                expectEquals (located, -1.0, "single click on the grid keeps the start position");
+                const auto lmb = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier);
+                grid.mouseDown (mouse (grid, empty, empty, lmb, 2));
+                expectWithinAbsoluteError (playedOnce, 3.0, 0.01);
+                grid.mouseUp (mouse (grid, empty, empty, lmb, 2));
+                expect (! stopped, "a quick double-click keeps playing");
+                playedOnce = -1.0;
+                grid.mouseDown (mouse (grid, empty, empty, lmb, 2));
+                juce::Thread::sleep (350);
+                grid.mouseUp (mouse (grid, empty, empty, lmb, 2));
+                expect (stopped, "held double-click stops on release");
+                expectEquals (located, -1.0, "double-click keeps the start position");
                 grid.setTool (NoteGridView::Tool::gain);
                 const juce::Point<float> empty2 ((float) grid.secondsToX (2.5), grid.pitchToY (50.0f));
                 grid.mouseDown (mouse (grid, empty2, empty2));
                 grid.mouseUp (mouse (grid, empty2, empty2));
-                expectWithinAbsoluteError (located, 2.5, 0.01);
+                expectEquals (located, -1.0);
                 expect (grid.getTool() == NoteGridView::Tool::edit, "back to Edit");
+                const juce::Point<float> ruler ((float) grid.secondsToX (2.0), 10.0f);
+                grid.mouseDown (mouse (grid, ruler, ruler));
+                grid.mouseUp (mouse (grid, ruler, ruler));
+                expectWithinAbsoluteError (located, 2.0, 0.01, "time ruler sets the start position");
                 grid.onLocate = nullptr;
+                grid.onPlayOnce = nullptr;
+                grid.onStopPlayOnce = nullptr;
             }
 
             // Custom scale: A minor + G#.

@@ -1356,6 +1356,17 @@ void NoteGridView::mouseDown (const juce::MouseEvent& e)
     // A click on empty space in any mode other than plain Edit (Scissors, Gain, Pencil, Breath)
     // goes back to Edit. With the pencil, "empty" means no note at that time at all (a stroke may
     // start above or below a note).
+    // Double-click on empty space (above, below or between the notes): play from there, once;
+    // held down, it plays while the button is held (also when the DAW is stopped). The start
+    // position (time ruler) stays where it was.
+    if (! e.mods.isPopupMenu() && index < 0 && e.getNumberOfClicks() >= 2 && e.position.y >= (float) timeRulerHeight)
+    {
+        playOnceHeld = true;
+        playOnceDownMs = juce::Time::getMillisecondCounterHiRes();
+        if (onPlayOnce) onPlayOnce (std::max (0.0, xToSeconds (e.position.x)));
+        return;
+    }
+
     if (! e.mods.isPopupMenu() && index < 0 && (tool != Tool::edit || breathMode))
     {
         bool overNoteTime = false;
@@ -1377,9 +1388,7 @@ void NoteGridView::mouseDown (const juce::MouseEvent& e)
                 setBreathMode (false);
                 if (onBreathModeChanged) onBreathModeChanged (false);
             }
-            if (onLocate)
-                onLocate (std::max (0.0, xToSeconds (e.position.x)));   // and the cursor goes there
-            return;
+            return;   // the start position is only set on the time ruler (like Melodyne)
         }
     }
 
@@ -1720,6 +1729,14 @@ void NoteGridView::mouseUp (const juce::MouseEvent& e)
     const auto finished = drag;
     drag = Drag::none;
 
+    if (playOnceHeld)
+    {
+        playOnceHeld = false;
+        if (juce::Time::getMillisecondCounterHiRes() - playOnceDownMs > 300.0 && onStopPlayOnce)
+            onStopPlayOnce();   // held: it played only while the button was down
+        return;
+    }
+
     if (finished == Drag::pan && e.getDistanceFromDragStart() < 3 && onPlayFrom)
     {
         const int idx = noteIndexAt (dragStart);
@@ -1740,8 +1757,7 @@ void NoteGridView::mouseUp (const juce::MouseEvent& e)
         history->endGesture (name);
     }
     // A plain click on empty grid (no lasso drawn) puts the cursor there, like a click on the ruler.
-    if (finished == Drag::lasso && e.getDistanceFromDragStart() < 4 && onLocate)
-        onLocate (std::max (0.0, xToSeconds (dragStart.x)));
+    // A single click on empty space does not move the start position (only the time ruler does).
     if (finished == Drag::lasso || finished == Drag::pan)
         repaint();
     if (onAuditionStop)

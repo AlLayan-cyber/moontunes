@@ -234,7 +234,7 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
     };
 
     styleButton (playButton, Colours::accent);
-    playButton.setTooltip ("Play / stop  (Space)\nStop returns to where playback started. Click the time ruler: new start position; double-click: play from there.");
+    playButton.setTooltip ("Play / stop  (Space)\nStop returns to the start position. Click the time ruler: new start position. Double-click an empty spot in the notes: play from there once (hold: plays while held).");
     playButton.onClick = [this] { togglePlay(); };
     addAndMakeVisible (playButton);
     styleButton (breathButton, Colours::accent);
@@ -277,6 +277,8 @@ MoonTuneAudioProcessorEditor::MoonTuneAudioProcessorEditor (MoonTuneAudioProcess
         param->setValueNotifyingHost (param->convertTo0to1 (0.0f));
     };
     grid.onLocate = [this] (double seconds) { locate (seconds); };
+    grid.onPlayOnce = [this] (double seconds) { playOnce (seconds); };
+    grid.onStopPlayOnce = [this] { stopPlayOnce(); };
     grid.onPlayFrom = [this] (double seconds) { playFrom (seconds); };
     grid.onTogglePlay = [this] { togglePlay(); };
     grid.setEmptyMessage ("No vocal yet.\n"
@@ -394,6 +396,34 @@ void MoonTuneAudioProcessorEditor::playFrom (double seconds)
     else
         statusLabel.setText ("The DAW is playing: stop it to preview inside MoonTune (or use MoonTune as ARA).",
                              juce::dontSendNotification);
+}
+
+// Double-click on empty space: play from there once. The start position (set on the time ruler)
+// is kept, so Stop goes back to it.
+void MoonTuneAudioProcessorEditor::playOnce (double seconds)
+{
+    if (processor.canControlHost())
+    {
+        if (! processor.isHostPlaying() || playStartSeconds < 0.0)
+            playStartSeconds = locator >= 0.0 ? locator : processor.getPlayheadSeconds();
+        processor.requestHostLocate (seconds);
+        processor.requestHostPlay();
+        return;
+    }
+    if (! processor.isHostPlaying())
+        processor.startPreview (seconds);
+}
+
+void MoonTuneAudioProcessorEditor::stopPlayOnce()
+{
+    if (processor.canControlHost())
+    {
+        if (processor.isHostPlaying())
+            togglePlay();   // stop, back to the start position
+        return;
+    }
+    if (processor.isPreviewing())
+        processor.stopAudition();
 }
 
 void MoonTuneAudioProcessorEditor::togglePlay()

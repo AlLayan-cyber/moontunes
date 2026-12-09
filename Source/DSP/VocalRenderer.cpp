@@ -122,11 +122,16 @@ namespace
     struct FrameTrack
     {
         double hop = 0.005;
-        std::vector<float> logF0, vw;
+        std::vector<float> logF0, vw, unvoiced;
 
         explicit FrameTrack (const AnalysisResult& a) : hop (a.hopSeconds)
         {
             const size_t N = a.frames.size();
+            // 1 on frames without a sung pitch (s / sh / z hiss, breaths, pauses), 0 on sung ones;
+            // unsmoothed, so the hiss right after a vowel counts from its first frame.
+            unvoiced.assign (N, 0.0f);
+            for (size_t i = 0; i < N; ++i)
+                unvoiced[i] = (a.frames[i].cls == FrameClass::Voiced && std::isfinite (a.frames[i].pitch)) ? 0.0f : 1.0f;
             logF0.assign (N, (float) std::log (200.0));
             std::vector<int> voiced;
             for (size_t i = 0; i < N; ++i)
@@ -167,6 +172,7 @@ namespace
         }
         float f0At (double sec) const noexcept { return std::exp (lerpAt (logF0, sec)); }
         float vwAt (double sec) const noexcept { return lerpAt (vw, sec); }
+        float unvoicedAt (double sec) const noexcept { return lerpAt (unvoiced, sec); }
     };
 
     struct HFrame { float f0 = 0.0f; std::vector<cf> c; };   // harmonic coefficients (empty = unvoiced)
@@ -183,7 +189,8 @@ namespace
         using Frame = HFrame;
         std::vector<Frame> frames;
         std::vector<double> theta1;          // phase of the fundamental relative to phi (per sample)
-        std::vector<float> attack;           // 1 = keep the original here (plosive bursts / attacks), 0 = process
+        std::vector<float> uv;               // 1 = no sung pitch here (hiss, breath, pause), 0 = sung
+        std::vector<float> attack;           // 1 = keep the original here (plosive bursts / attacks, hiss, breath), 0 = process
         std::vector<float> harmonic;         // harmonic model at the original pitch
 
         double phiAt (double s) const noexcept
@@ -401,6 +408,22 @@ namespace
                     v.attack[(size_t) k] = std::max (v.attack[(size_t) k], juce::jlimit (0.0f, 1.0f, a));
                 }
                 i += hold;   // one attack at a time
+            }
+
+            // Hiss and breath (s / sh / z / ts, inhales): no pitch to move, so the original is kept
+            // there, bit for bit where time is not moved. Before, a moved note's processing reached
+            // 10 - 20 ms into the "s" after it (the soft voicing edge) and turned its start into a
+            // tonal ringing - heard while editing a note: "not s but an overtone". The frame-level
+            // flag gives 5 ms ramps between a sung frame and a hiss frame.
+            v.uv.assign (L, 1.0f);
+            for (int i = 0; i < v.len; ++i)
+            {
+                const long sIdx = s0 + (long) i;
+                if (sIdx < 0 || sIdx >= n) continue;
+                const float u = ft.unvoicedAt (((double) rs + (double) sIdx) / fs);
+                v.uv[(size_t) i] = u;
+                if (u > 0.0f)
+                    v.attack[(size_t) i] = std::max (v.attack[(size_t) i], juce::jlimit (0.0f, 1.0f, u));
             }
         }
 
@@ -1436,7 +1459,8 @@ std::shared_ptr<RenderedAudio> VocalRenderer::render (const TakeAudio& take, con
                             if (Dv[(size_t) i] != 0.0 && v.vwAt (sp) > 0.0)
                             {
                                 const double Dw = Dv[(size_t) i] - twoPi * std::round (Dv[(size_t) i] / twoPi);
-                                tau = Dw / twoPi * fs / std::max (40.0, v.f0At (sp));
+                                // Not in hiss: there the original stays in place (bit for bit).
+                                tau = Dw / twoPi * fs / std::max (40.0, v.f0At (sp)) * (1.0 - (double) v.uv[(size_t) si]);
                             }
                             ox[(size_t) i] = (tau == 0.0 && std::abs (sp - std::round (sp)) < 1.0e-6) ? v.x[(size_t) si] : cubicAt (v.x, sp + tau - v.s0);
                         }
